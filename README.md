@@ -2,6 +2,18 @@
 
 A completely local, offline-first Otolaryngology (ENT) MCQ study repository combining:
 
+<div align="center">
+
+<a href="https://github.com/x-dave/ent-prep-offline/releases/latest/download/ent-prep-offline-v1.0.0.apk">
+  <img src="docs/assets/download-apk.svg" alt="Download Android APK v1.0.0 (20.9 MB, 100% Offline)" width="460" />
+</a>
+
+**[Direct Download: `ent-prep-offline-v1.0.0.apk`](https://github.com/x-dave/ent-prep-offline/releases/latest/download/ent-prep-offline-v1.0.0.apk)** • **[All Releases](https://github.com/x-dave/ent-prep-offline/releases)**
+
+`Android 8.0+ (minSdk 26)` • `20.9 MB (21,915,216 bytes)` • `Zero Network Permissions` • `SHA-256: da9a89299756acc37c44e0e2b4ffe10d2147353eacedb0201946e4a2b4128575`
+
+</div>
+
 1. **Original Source PDF Pools (`pdfs/`)** — Raw ENT MCQ pools (`EAR_pool.pdf`, `NOSE_pool.pdf`, `THROAT_pool.pdf`).
 2. **Medically Verified Dataset & Moodle XML (`dataset/`)** — All **1,434** deduplicated, normalized, and medically audited MCQs (`Ear: 437`, `Nose: 382`, `Throat: 615`), including **114** verified answer-key corrections, clinical explanations, and a ready-to-import Moodle XML bank.
 3. **100% Local Offline Android Application (`android-app/`)** — Built with Kotlin, Jetpack Compose, Material 3, Navigation 3, Room SQLite (`EntDatabase`), and Preferences DataStore. Zero network permissions, zero cloud backends, and zero accounts or telemetry.
