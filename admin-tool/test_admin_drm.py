@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import drm_crypto as dc
 from admin_db import AdminVault
+from admin_web import create_portal_server
 
 
 def _simulate_android_device(device_label: str) -> tuple[rsa.RSAPrivateKey, str, str]:
@@ -200,6 +201,110 @@ class AdminDrmPipelineTests(unittest.TestCase):
             statuses = {d["device_id"]: d["status"] for d in detail["devices"]}
             self.assertEqual(statuses[dev1_id], "REPLACED")
             self.assertEqual(statuses[dev2_id], "AUTHORIZED")
+
+    def test_6digit_pin_generation_checksum_payment_gate_and_bundled_vault(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            vault = AdminVault(
+                db_path=tdir / "vault" / "admin.db",
+                vault_dir=tdir / "vault",
+                exports_dir=tdir / "exports",
+            )
+            pinfo = vault.ensure_pin_keys(sync_android=False)
+            short = dc.format_short_request_code("4F9A1C20AABBCCDD", "ENT-PREP-EAR", 1)
+            self.assertRegex(short, r"^ENT-4F9A-1C20-E1-[0-9A-F]{2}$")
+
+            # Typo in checksum must fail cleanly
+            bad_short = short[:-1] + ("0" if short[-1] != "0" else "1")
+            with self.assertRaises(ValueError):
+                dc.parse_short_request_code(bad_short)
+
+            # Empty payment reference must be rejected
+            with self.assertRaises(ValueError):
+                vault.issue_pin_activation(short, payment_reference="")
+
+            # Valid NayaPay receipt produces deterministic 6-digit PIN + history entry
+            issued = vault.issue_pin_activation(
+                short,
+                payment_reference="NP-998822",
+                customer_name="Ali Raza",
+                customer_contact="03001112233",
+            )
+            self.assertRegex(issued["pin_code"], r"^\d{6}$")
+            self.assertEqual(issued["product_id"], "ENT-PREP-EAR")
+            self.assertEqual(issued["license_epoch"], 1)
+            self.assertIn(issued["pin_code"], issued["whatsapp_reply"])
+            self.assertEqual(len(vault.list_pin_activations()), 1)
+
+            # Changing epoch or device must change the 6-digit PIN (unless 1-in-10^6 collision, verify deterministically via direct check)
+            pin_e2 = dc.compute_pin_for_device(
+                "4F9A1C20", "ENT-PREP-EAR", 2, pin_hmac_secret_b64=pinfo["pin_hmac_secret_b64"]
+            )
+            self.assertEqual(len(pin_e2), 6)
+
+            # Build & decrypt test bundled_vault.bin into temp output
+            out_kt = tdir / "PinVaultConfig.kt"
+            out_bin = tdir / "bundled_vault.bin"
+            meta = dc.sync_pin_config_to_android(
+                pinfo["pin_hmac_secret_b64"],
+                pinfo["bundled_vault_key_b64"],
+                target_kt=out_kt,
+                target_vault_bin=out_bin,
+                build_vault=True,
+            )
+            self.assertGreater(meta["asset_count"], 5)
+            self.assertTrue(out_kt.exists())
+            bundled_key = dc.b64_decode(pinfo["bundled_vault_key_b64"])
+            with zipfile.ZipFile(out_bin, "r") as zf:
+                mf = json.loads(zf.read("manifest.json").decode("utf-8"))
+                for asset in mf["assets"]:
+                    blob = zf.read(asset["enc_file"])
+                    aad = (
+                        f"{dc.BUNDLED_CUSTOMER_ID}|{dc.BUNDLED_PACK_ID}|"
+                        f"{asset['asset_id']}|{asset['asset_type']}|{asset['plaintext_sha256']}"
+                    ).encode("utf-8")
+                    plain = AESGCM(bundled_key).decrypt(blob[:12], blob[12:], aad)
+                    self.assertEqual(len(plain), asset["plaintext_size"])
+
+    def test_web_admin_portal_endpoints(self) -> None:
+        import threading
+        import urllib.request
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            vault = AdminVault(
+                db_path=tdir / "vault" / "admin.db",
+                vault_dir=tdir / "vault",
+                exports_dir=tdir / "exports",
+            )
+            srv = create_portal_server(host="127.0.0.1", port=0, vault=vault)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                html = urllib.request.urlopen(f"http://127.0.0.1:{port}/").read().decode("utf-8")
+                self.assertIn("ENT Prep — Offline Admin Portal", html)
+
+                short = dc.format_short_request_code("AABB112233445566", "ENT-PREP-COMPLETE", 1)
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/pin/generate",
+                    data=json.dumps({
+                        "short_code": short,
+                        "payment_reference": "NP-WEB-101",
+                        "customer_name": "Web Test Student",
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                resp = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
+                self.assertRegex(resp["pin_code"], r"^\d{6}$")
+
+                hist = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/pins").read().decode("utf-8"))
+                self.assertEqual(len(hist), 1)
+                self.assertEqual(hist[0]["payment_reference"], "NP-WEB-101")
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

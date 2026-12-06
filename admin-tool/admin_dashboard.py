@@ -32,10 +32,12 @@ class EntDrmAdminApp(tk.Tk):
 
         self.vault = AdminVault()
         self.key_info = self.vault.ensure_signing_keys(sync_android_kt=False)
+        self.pin_key_info = self.vault.ensure_pin_keys(sync_android=False)
         self.selected_request_id: str | None = None
         self.selected_customer_id: str | None = None
         self.selected_purchase_id: str | None = None
         self.latest_artifacts = None
+        self.latest_pin_result: dict | None = None
         self._qr_photo_ref: ImageTk.PhotoImage | None = None
 
         self._setup_styles()
@@ -81,20 +83,133 @@ class EntDrmAdminApp(tk.Tk):
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
+        self.tab_pin = ttk.Frame(self.nb)
         self.tab_requests = ttk.Frame(self.nb)
         self.tab_customers = ttk.Frame(self.nb)
         self.tab_transfer = ttk.Frame(self.nb)
         self.tab_keys = ttk.Frame(self.nb)
 
-        self.nb.add(self.tab_requests, text="1. Activation Requests Inbox")
-        self.nb.add(self.tab_customers, text="2. Customers & Purchases")
-        self.nb.add(self.tab_transfer, text="3. Device Replacement")
-        self.nb.add(self.tab_keys, text="4. Signing Keys & Audit Log")
+        self.nb.add(self.tab_pin, text="1. Quick 6-Digit Code (NayaPay)")
+        self.nb.add(self.tab_requests, text="2. QR / File Requests Inbox")
+        self.nb.add(self.tab_customers, text="3. Customers & Purchases")
+        self.nb.add(self.tab_transfer, text="4. Device Replacement")
+        self.nb.add(self.tab_keys, text="5. Keys & Vault Sync")
 
+        self._build_pin_tab()
         self._build_requests_tab()
         self._build_customers_tab()
         self._build_transfer_tab()
         self._build_keys_tab()
+
+    # ---------------- TAB 1: QUICK 6-DIGIT CODE ----------------
+    def _build_pin_tab(self) -> None:
+        top = ttk.PanedWindow(self.tab_pin, orient=tk.HORIZONTAL)
+        top.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+
+        left = ttk.Frame(top)
+        right = ttk.Frame(top)
+        top.add(left, weight=4)
+        top.add(right, weight=5)
+
+        form = ttk.LabelFrame(
+            left,
+            text="Generate 6-Digit Offline Activation Code (NayaPay 03183515739)",
+            padding=12,
+        )
+        form.pack(fill=tk.X, pady=(0, 8))
+
+        ttk.Label(form, text="Student Short Code *:").grid(row=0, column=0, sticky=tk.W, pady=4)
+        code_row = ttk.Frame(form)
+        code_row.grid(row=0, column=1, sticky=tk.EW, padx=(8, 0), pady=4)
+        self.in_pin_short = ttk.Entry(code_row, font=("Consolas", 11, "bold"))
+        self.in_pin_short.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.in_pin_short.bind("<FocusOut>", lambda _e: self._try_autoparse_short_code())
+        ttk.Button(code_row, text="Auto-Parse", command=self.on_parse_short_code).pack(side=tk.LEFT, padx=(6, 0))
+
+        ttk.Label(form, text="Product Module:").grid(row=1, column=0, sticky=tk.W, pady=4)
+        self.var_pin_product = tk.StringVar(value="ENT-PREP-COMPLETE")
+        self.cb_pin_product = ttk.Combobox(
+            form,
+            textvariable=self.var_pin_product,
+            values=list(dc.PRODUCT_CATALOG.keys()),
+            state="readonly",
+        )
+        self.cb_pin_product.grid(row=1, column=1, sticky=tk.EW, padx=(8, 0), pady=4)
+
+        ttk.Label(form, text="Activation Epoch:").grid(row=2, column=0, sticky=tk.W, pady=4)
+        self.in_pin_epoch = ttk.Entry(form, width=10)
+        self.in_pin_epoch.insert(0, "1")
+        self.in_pin_epoch.grid(row=2, column=1, sticky=tk.W, padx=(8, 0), pady=4)
+
+        ttk.Label(form, text="Student Name:").grid(row=3, column=0, sticky=tk.W, pady=4)
+        self.in_pin_name = ttk.Entry(form)
+        self.in_pin_name.grid(row=3, column=1, sticky=tk.EW, padx=(8, 0), pady=4)
+
+        ttk.Label(form, text="WhatsApp / Contact:").grid(row=4, column=0, sticky=tk.W, pady=4)
+        self.in_pin_contact = ttk.Entry(form)
+        self.in_pin_contact.grid(row=4, column=1, sticky=tk.EW, padx=(8, 0), pady=4)
+
+        ttk.Label(form, text="Amount Paid:").grid(row=5, column=0, sticky=tk.W, pady=4)
+        self.in_pin_amount = ttk.Entry(form)
+        self.in_pin_amount.insert(0, "2500 PKR")
+        self.in_pin_amount.grid(row=5, column=1, sticky=tk.EW, padx=(8, 0), pady=4)
+
+        ttk.Label(form, text="Payment Method:").grid(row=6, column=0, sticky=tk.W, pady=4)
+        self.in_pin_method = ttk.Entry(form)
+        self.in_pin_method.insert(0, "NayaPay")
+        self.in_pin_method.grid(row=6, column=1, sticky=tk.EW, padx=(8, 0), pady=4)
+
+        ttk.Label(form, text="Receipt / Txn Ref *:").grid(row=7, column=0, sticky=tk.W, pady=4)
+        self.in_pin_ref = ttk.Entry(form)
+        self.in_pin_ref.grid(row=7, column=1, sticky=tk.EW, padx=(8, 0), pady=4)
+
+        form.columnconfigure(1, weight=1)
+        ttk.Button(
+            form,
+            text="Verify Payment & Generate 6-Digit Code",
+            style="Accent.TButton",
+            command=self.on_generate_pin_code,
+        ).grid(row=8, column=0, columnspan=2, sticky=tk.EW, pady=(12, 0))
+
+        # Issued Code Output Card
+        out_box = ttk.LabelFrame(left, text="Generated 6-Digit Code (Send to Student on WhatsApp)", padding=12)
+        out_box.pack(fill=tk.BOTH, expand=True)
+
+        self.var_big_pin = tk.StringVar(value="------")
+        tk.Label(
+            out_box,
+            textvariable=self.var_big_pin,
+            font=("Consolas", 30, "bold"),
+            fg="#0B6E5B",
+            bg="#ECFAF6",
+            pady=10,
+            relief=tk.GROOVE,
+        ).pack(fill=tk.X, pady=(0, 8))
+
+        btn_bar = ttk.Frame(out_box)
+        btn_bar.pack(fill=tk.X, pady=(0, 8))
+        ttk.Button(btn_bar, text="Copy 6-Digit Code", style="Accent.TButton", command=self.on_copy_only_pin).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        ttk.Button(btn_bar, text="Copy WhatsApp Reply", command=self.on_copy_pin_whatsapp).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0))
+
+        self.txt_pin_reply = scrolledtext.ScrolledText(out_box, height=5, font=("Consolas", 9))
+        self.txt_pin_reply.pack(fill=tk.BOTH, expand=True)
+
+        # Right Pane: Issued 6-Digit Codes History
+        hist_box = ttk.LabelFrame(right, text="Issued 6-Digit Activation History", padding=8)
+        hist_box.pack(fill=tk.BOTH, expand=True)
+        pcols = ("date", "pin", "short", "product", "name", "ref")
+        self.tree_pins = ttk.Treeview(hist_box, columns=pcols, show="headings", selectmode="browse")
+        for col, title, w in [
+            ("date", "Issued At", 115),
+            ("pin", "6-Digit Code", 90),
+            ("short", "Short Code", 145),
+            ("product", "Product", 120),
+            ("name", "Student", 115),
+            ("ref", "Receipt Ref", 105),
+        ]:
+            self.tree_pins.heading(col, text=title)
+            self.tree_pins.column(col, width=w, anchor=tk.W)
+        self.tree_pins.pack(fill=tk.BOTH, expand=True)
 
     # ---------------- TAB 1: ACTIVATION REQUESTS INBOX ----------------
     def _build_requests_tab(self) -> None:
@@ -221,8 +336,9 @@ class EntDrmAdminApp(tk.Tk):
         exp_btns = ttk.Frame(exp_left)
         exp_btns.pack(fill=tk.X, pady=(6, 0))
         ttk.Button(exp_btns, text="Save .entlic File...", command=self.on_save_license_file).pack(side=tk.LEFT)
-        ttk.Button(exp_btns, text="Save QR PNG...", command=self.on_save_qr_png).pack(side=tk.LEFT, padx=6)
-        ttk.Button(exp_btns, text="Copy ENTLIC1 Token", command=self.on_copy_license_token).pack(side=tk.LEFT)
+        ttk.Button(exp_btns, text="Save QR PNG...", command=self.on_save_qr_png).pack(side=tk.LEFT, padx=4)
+        ttk.Button(exp_btns, text="Copy ENTLIC1", command=self.on_copy_license_token).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(exp_btns, text="Copy 6-Digit PIN", command=self.on_copy_artifact_pin).pack(side=tk.LEFT)
 
     # ---------------- TAB 2: CUSTOMERS & PURCHASES ----------------
     def _build_customers_tab(self) -> None:
@@ -391,6 +507,11 @@ class EntDrmAdminApp(tk.Tk):
             style="Accent.TButton",
             command=self.on_sync_android_pubkey,
         ).pack(side=tk.LEFT)
+        ttk.Button(
+            kbtns,
+            text="Rebuild & Sync 6-Digit APK Vault",
+            command=self.on_sync_pin_vault,
+        ).pack(side=tk.LEFT, padx=8)
         ttk.Button(kbtns, text="Refresh Audit Log", command=self.refresh_audit_log).pack(side=tk.RIGHT)
 
         log_box = ttk.LabelFrame(self.tab_keys, text="Activation History & Security Audit Log", padding=8)
@@ -400,10 +521,118 @@ class EntDrmAdminApp(tk.Tk):
 
     # ---------------- HANDLERS ----------------
     def refresh_all(self) -> None:
+        self.refresh_pins()
         self.refresh_requests()
         self.refresh_customers()
         self.refresh_key_info()
         self.refresh_audit_log()
+
+    def refresh_pins(self) -> None:
+        for item in self.tree_pins.get_children():
+            self.tree_pins.delete(item)
+        for p in self.vault.list_pin_activations():
+            self.tree_pins.insert(
+                "",
+                tk.END,
+                values=(
+                    fmt_ts(p["created_at_ms"]),
+                    p["pin_code"],
+                    p["short_code"],
+                    p["product_id"],
+                    p["customer_name"],
+                    p["payment_reference"],
+                ),
+            )
+
+    def _try_autoparse_short_code(self) -> None:
+        raw = self.in_pin_short.get().strip()
+        if not raw:
+            return
+        try:
+            parsed = dc.parse_short_request_code(
+                raw,
+                default_product_id=self.var_pin_product.get(),
+                default_epoch=int(self.in_pin_epoch.get() or "1"),
+            )
+            self.var_pin_product.set(parsed["product_id"])
+            self.in_pin_epoch.delete(0, tk.END)
+            self.in_pin_epoch.insert(0, str(parsed["epoch"]))
+        except Exception:
+            pass
+
+    def on_parse_short_code(self) -> None:
+        raw = self.in_pin_short.get().strip()
+        if not raw:
+            messagebox.showwarning("Missing Code", "Paste the student's Short Code (e.g. ENT-4F9A-1C20-C1-B7).")
+            return
+        try:
+            parsed = dc.parse_short_request_code(
+                raw,
+                default_product_id=self.var_pin_product.get(),
+                default_epoch=int(self.in_pin_epoch.get() or "1"),
+            )
+            self.in_pin_short.delete(0, tk.END)
+            self.in_pin_short.insert(0, parsed["short_code"])
+            self.var_pin_product.set(parsed["product_id"])
+            self.in_pin_epoch.delete(0, tk.END)
+            self.in_pin_epoch.insert(0, str(parsed["epoch"]))
+            prod_meta = dc.PRODUCT_CATALOG.get(parsed["product_id"])
+            if prod_meta and self.in_pin_amount.get().strip() in ("", "2500 PKR", "1000 PKR"):
+                self.in_pin_amount.delete(0, tk.END)
+                self.in_pin_amount.insert(0, prod_meta["default_amount"])
+        except Exception as exc:
+            messagebox.showerror("Invalid Short Code", str(exc))
+
+    def on_generate_pin_code(self) -> None:
+        try:
+            raw = self.in_pin_short.get().strip()
+            parsed = dc.parse_short_request_code(
+                raw,
+                default_product_id=self.var_pin_product.get(),
+                default_epoch=int(self.in_pin_epoch.get() or "1"),
+            )
+            # If the student pasted a full tagged code (ENT-XXXX-XXXX-E1-XX), sync dropdown/epoch to it cleanly
+            if raw.upper().startswith("ENT-"):
+                self.var_pin_product.set(parsed["product_id"])
+                self.in_pin_epoch.delete(0, tk.END)
+                self.in_pin_epoch.insert(0, str(parsed["epoch"]))
+            res = self.vault.issue_pin_activation(
+                parsed["short_code"],
+                payment_reference=self.in_pin_ref.get(),
+                customer_name=self.in_pin_name.get(),
+                customer_contact=self.in_pin_contact.get(),
+                amount_paid=self.in_pin_amount.get(),
+                payment_method=self.in_pin_method.get(),
+                product_id=self.var_pin_product.get(),
+                epoch=int(self.in_pin_epoch.get() or "1"),
+            )
+            self.latest_pin_result = res
+            self.var_big_pin.set(res["pin_code"])
+            self.txt_pin_reply.delete("1.0", tk.END)
+            self.txt_pin_reply.insert(tk.END, res["whatsapp_reply"])
+            self.refresh_all()
+            messagebox.showinfo(
+                "6-Digit Code Ready",
+                f"Generated 6-digit code: {res['pin_code']}\nDevice Code: {res['short_code']}",
+            )
+        except Exception as exc:
+            messagebox.showerror("Generate 6-Digit Code Failed", str(exc))
+
+    def on_copy_only_pin(self) -> None:
+        if not self.latest_pin_result:
+            messagebox.showwarning("No Code", "Generate a 6-digit code first.")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(self.latest_pin_result["pin_code"])
+        messagebox.showinfo("Copied", f"Copied 6-digit code {self.latest_pin_result['pin_code']}.")
+
+    def on_copy_pin_whatsapp(self) -> None:
+        if not self.latest_pin_result:
+            messagebox.showwarning("No Code", "Generate a 6-digit code first.")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(self.latest_pin_result["whatsapp_reply"])
+        messagebox.showinfo("Copied", "Copied WhatsApp reply message to clipboard.")
 
     def refresh_requests(self) -> None:
         for item in self.tree_reqs.get_children():
@@ -554,6 +783,7 @@ class EntDrmAdminApp(tk.Tk):
         self.txt_lic_export.delete("1.0", tk.END)
         self.txt_lic_export.insert(
             tk.END,
+            f"6-Digit Code     : {res.pin_code}  (Short Code: {res.short_code})\n"
             f"License ID       : {res.license_id} (Epoch {res.license_epoch})\n"
             f"Device ID        : {res.device_id}\n"
             f"License File     : {res.license_path}\n"
@@ -599,6 +829,17 @@ class EntDrmAdminApp(tk.Tk):
         self.clipboard_append(self.latest_artifacts.compact_token)
         messagebox.showinfo("Copied", "Copied ENTLIC1 signed license token to clipboard.")
 
+    def on_copy_artifact_pin(self) -> None:
+        if not self.latest_artifacts or not self.latest_artifacts.pin_code:
+            messagebox.showwarning("No Code", "Approve a request first.")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(self.latest_artifacts.pin_code)
+        messagebox.showinfo(
+            "Copied",
+            f"Copied 6-digit code {self.latest_artifacts.pin_code} (for {self.latest_artifacts.short_code}).",
+        )
+
     # ---------------- TAB 2-4 HELPERS ----------------
     def refresh_customers(self) -> None:
         for item in self.tree_cust.get_children():
@@ -619,16 +860,19 @@ class EntDrmAdminApp(tk.Tk):
 
     def refresh_key_info(self) -> None:
         info = self.vault.ensure_signing_keys(sync_android_kt=False)
+        pinfo = self.vault.ensure_pin_keys(sync_android=False)
         self.key_info = info
-        self.key_badge_var.set(f"Ed25519 Key FP: {info['fingerprint']}  |  Signing Key Admin-Only")
+        self.pin_key_info = pinfo
+        self.key_badge_var.set(f"Ed25519 FP: {info['fingerprint']}  |  6-Digit PIN FP: {pinfo['fingerprint']}")
         self.txt_key_info.delete("1.0", tk.END)
         self.txt_key_info.insert(
             tk.END,
-            f"Public Key Raw Base64 : {info['public_key_b64']}\n"
-            f"Key SHA-256 Fingerprint: {info['fingerprint']}\n"
-            f"Private Key File (Admin Only): {info['private_key_path']}\n"
-            f"Android APK Public Key Target: {dc.KOTLIN_PUBKEY_CONFIG}\n"
-            f"Exports Folder: {self.vault.exports_dir}\n",
+            f"Public Key Raw Base64     : {info['public_key_b64']}\n"
+            f"Ed25519 Key SHA-256 FP    : {info['fingerprint']}\n"
+            f"Private Key (Admin Only)  : {info['private_key_path']}\n"
+            f"6-Digit PIN Config FP     : {pinfo['fingerprint']}  (Vault: {dc.ANDROID_BUNDLED_VAULT_ASSET})\n"
+            f"Android Public Key Target : {dc.KOTLIN_PUBKEY_CONFIG}\n"
+            f"Exports Folder            : {self.vault.exports_dir}\n",
         )
 
     def refresh_audit_log(self) -> None:
@@ -769,9 +1013,10 @@ class EntDrmAdminApp(tk.Tk):
             self.txt_rep_output.insert(
                 tk.END,
                 f"Replaced device -> {res.license_id} (Epoch {res.license_epoch})\n"
-                f"License File: {res.license_path}\n"
-                f"QR Code PNG : {res.qr_path}\n"
-                f"1-File Bundle: {res.bundle_path}\n",
+                f"6-Digit PIN   : {res.pin_code} (Short Code: {res.short_code})\n"
+                f"License File  : {res.license_path}\n"
+                f"QR Code PNG   : {res.qr_path}\n"
+                f"1-File Bundle : {res.bundle_path}\n",
             )
             self.refresh_all()
             messagebox.showinfo("Device Replaced", f"Reissued {res.license_id} (Epoch {res.license_epoch})")
@@ -785,6 +1030,17 @@ class EntDrmAdminApp(tk.Tk):
             messagebox.showinfo("Synced Public Key", f"Synced Ed25519 public key ({info['fingerprint']}) to APK.")
         except Exception as exc:
             messagebox.showerror("Sync Error", str(exc))
+
+    def on_sync_pin_vault(self) -> None:
+        try:
+            info = self.vault.ensure_pin_keys(sync_android=True)
+            self.refresh_all()
+            messagebox.showinfo(
+                "Bundled APK Vault Built",
+                f"Built encrypted bundled_vault.bin ({info.get('asset_count', 0)} assets) & synced PinVaultConfig.kt (FP: {info['fingerprint']}).\nRebuild the Android APK to ship this vault.",
+            )
+        except Exception as exc:
+            messagebox.showerror("Vault Sync Error", str(exc))
 
 
 if __name__ == "__main__":

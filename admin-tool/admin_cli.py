@@ -16,6 +16,20 @@ def main() -> None:
     p_keys = sub.add_parser("init-keys", help="Initialize Ed25519 keypair in admin vault and sync public key to APK")
     p_keys.add_argument("--no-sync", action="store_true", help="Do not overwrite DrmPublicKeyConfig.kt")
 
+    sub.add_parser("build-apk-vault", help="Build encrypted APK bundled_vault.bin & sync PinVaultConfig.kt")
+
+    p_pin = sub.add_parser("generate-pin", help="Verify payment & issue 6-digit offline activation code")
+    p_pin.add_argument("--code", required=True, help="Student Short Code (ENT-XXXX-XXXX-C1-XX) or 8+ hex Device ID")
+    p_pin.add_argument("--ref", required=True, help="NayaPay / bank payment receipt reference")
+    p_pin.add_argument("--name", default="NayaPay Student")
+    p_pin.add_argument("--contact", default="")
+    p_pin.add_argument("--amount", default=None)
+    p_pin.add_argument("--method", default="NayaPay")
+    p_pin.add_argument("--product", default=None)
+    p_pin.add_argument("--epoch", type=int, default=None)
+
+    sub.add_parser("list-pins", help="List issued 6-digit activation codes")
+
     p_imp = sub.add_parser("import-request", help="Import & verify student activation request (.json / ENTREQ token)")
     p_imp.add_argument("--file", type=Path)
     p_imp.add_argument("--token")
@@ -84,6 +98,22 @@ def main() -> None:
 
     if args.cmd == "init-keys":
         print(json.dumps(vault.ensure_signing_keys(sync_android_kt=not args.no_sync), indent=2))
+    elif args.cmd == "build-apk-vault":
+        print(json.dumps(vault.ensure_pin_keys(sync_android=True), indent=2))
+    elif args.cmd == "generate-pin":
+        res = vault.issue_pin_activation(
+            args.code,
+            payment_reference=args.ref,
+            customer_name=args.name,
+            customer_contact=args.contact,
+            amount_paid=args.amount,
+            payment_method=args.method,
+            product_id=args.product,
+            epoch=args.epoch,
+        )
+        print(json.dumps(res, indent=2))
+    elif args.cmd == "list-pins":
+        print(json.dumps(vault.list_pin_activations(), indent=2))
     elif args.cmd == "import-request":
         raw = args.file.read_text(encoding="utf-8") if args.file else args.token
         if not raw:
@@ -112,6 +142,8 @@ def main() -> None:
             "customer_id": out.customer_id,
             "device_id": out.device_id,
             "license_epoch": out.license_epoch,
+            "short_code": out.short_code,
+            "pin_code": out.pin_code,
             "license_path": str(out.license_path),
             "qr_path": str(out.qr_path),
             "pack_path": str(out.pack_path) if out.pack_path else None,
@@ -148,6 +180,8 @@ def main() -> None:
             "customer_id": out.customer_id,
             "device_id": out.device_id,
             "license_epoch": out.license_epoch,
+            "short_code": out.short_code,
+            "pin_code": out.pin_code,
             "license_path": str(out.license_path),
             "qr_path": str(out.qr_path),
             "pack_path": str(out.pack_path) if out.pack_path else None,

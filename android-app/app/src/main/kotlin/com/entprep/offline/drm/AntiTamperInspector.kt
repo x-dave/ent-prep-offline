@@ -50,17 +50,18 @@ object AntiTamperInspector {
     deviceBindingValid: Boolean,
     keystoreChallengePassed: Boolean,
     rollbackCheckPassed: Boolean,
+    verifiedSummaryOverride: String? = null,
   ): TamperCheckReport {
     val sqlCipherOk = isDatabaseFileEncryptedOnDisk(context)
     val debugger = Debug.isDebuggerConnected()
     val certDigest = getApkSigningCertificateSha256(context)
     val summary = when {
-      !signatureValid -> "Ed25519 signature check failed"
+      !signatureValid -> "Signature check failed"
       !deviceBindingValid -> "License is bound to a different device"
       !keystoreChallengePassed -> "Hardware Keystore possession challenge failed"
       !rollbackCheckPassed -> "Revoked or older license epoch detected"
       !sqlCipherOk -> "Database header indicates unencrypted SQLite"
-      else -> "Offline DRM verified (Ed25519 + Keystore + AES-256-GCM + SQLCipher)"
+      else -> verifiedSummaryOverride ?: "Offline DRM verified (Ed25519 + Keystore + AES-256-GCM + SQLCipher)"
     }
     return TamperCheckReport(
       signatureValid = signatureValid,

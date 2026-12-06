@@ -74,6 +74,36 @@ object DrmLicenseVerifier {
   }
 
   /**
+   * Verifies a locally stored 6-digit activation record signed by THIS device's Keystore EC P-256 keypair.
+   */
+  fun verifyPinActivationRecord(
+    rawRecordJson: String,
+    identity: DeviceIdentityInfo,
+  ): LicensePayload {
+    val envelope = json.decodeFromString(PinActivationEnvelope.serializer(), rawRecordJson.trim())
+    require(envelope.format == "ENTPREP_PIN_V1") {
+      "Unsupported PIN activation record format: ${envelope.format}"
+    }
+    val payloadBytes = decodeBase64Flexible(envelope.payloadB64)
+    val sigBytes = decodeBase64Flexible(envelope.deviceSignatureB64)
+    val pubBytes = decodeBase64Flexible(identity.signingPubSpkiB64)
+    val pubKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(pubBytes))
+    val sigOk = Signature.getInstance("SHA256withECDSA").run {
+      initVerify(pubKey)
+      update(payloadBytes)
+      verify(sigBytes)
+    }
+    require(sigOk) {
+      "Device Keystore signature verification FAILED for stored 6-digit activation."
+    }
+    val payload = json.decodeFromString(LicensePayload.serializer(), String(payloadBytes, Charsets.UTF_8))
+    require(payload.purchaseType == "ONE_TIME_LIFETIME" && payload.paymentStatus == "VERIFIED") {
+      "Invalid stored PIN license state."
+    }
+    return payload
+  }
+
+  /**
    * Verifies a live challenge signature produced by the local device's EC P-256 Keystore keypair
    * against the device public key embedded inside the signed license.
    */

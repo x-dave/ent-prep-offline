@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Save
@@ -55,9 +57,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,12 +74,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.entprep.offline.data.local.AppSettings
 import com.entprep.offline.drm.DrmGateState
 import com.entprep.offline.drm.DrmManager
 import com.entprep.offline.drm.DrmPublicKeyConfig
 import com.entprep.offline.drm.EntProductCatalog
 import com.entprep.offline.drm.LicensePayload
+import com.entprep.offline.drm.PinActivationCodec
 import com.entprep.offline.drm.QrCodeCodec
 import com.entprep.offline.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.Dispatchers
@@ -91,12 +99,24 @@ fun ActivationScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val semantic = LocalSemanticColors.current
+  val settings by drmManager.settingsFlow.collectAsState(initial = AppSettings())
 
   var selectedProduct by remember { mutableStateOf(EntProductCatalog.COMPLETE) }
   var studentName by remember { mutableStateOf("") }
   var studentContact by remember { mutableStateOf("") }
   var paymentReference by remember { mutableStateOf("") }
   var isReplacement by remember { mutableStateOf(false) }
+  var enteredPin by remember { mutableStateOf("") }
+  var pinEpoch by remember(settings.highestActivatedEpoch) {
+    mutableIntStateOf(maxOf(1, settings.highestActivatedEpoch))
+  }
+  val shortRequestCode = remember(lockedState.identity.deviceId, selectedProduct, pinEpoch) {
+    PinActivationCodec.formatShortRequestCode(
+      deviceId = lockedState.identity.deviceId,
+      product = selectedProduct,
+      epoch = pinEpoch,
+    )
+  }
 
   var generatedReq by remember(lockedState.identity.deviceId) {
     mutableStateOf(
@@ -165,6 +185,26 @@ fun ActivationScreen(
       context.startActivity(Intent.createChooser(intent, "Share Activation QR via WhatsApp / Apps"))
     }.onFailure { err ->
       statusBanner = true to "Unable to share QR image: ${err.message}"
+    }
+  }
+
+  fun shareShortCodeViaApps() {
+    runCatching {
+      val text = buildString {
+        appendLine("ENT Prep Activation Request (NayaPay 03183515739)")
+        appendLine("Device Code: $shortRequestCode")
+        appendLine("Product: ${selectedProduct.displayName}")
+        if (studentName.isNotBlank()) appendLine("Name: ${studentName.trim()}")
+        if (paymentReference.isNotBlank()) appendLine("Payment Ref: ${paymentReference.trim()}")
+        append("Please verify my NayaPay payment receipt and send my 6-digit activation code.")
+      }
+      val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+      }
+      context.startActivity(Intent.createChooser(intent, "Send Device Code & Receipt via WhatsApp"))
+    }.onFailure { err ->
+      statusBanner = true to "Unable to open share sheet: ${err.message}"
     }
   }
 
@@ -374,6 +414,156 @@ fun ActivationScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
           )
+        }
+      }
+    }
+
+    // Quick 6-Digit Activation Card (No File Transfer Needed)
+    item {
+      Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Password, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(
+              text = "Activate with 6-Digit Code",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          Text(
+            text = "Send your Short Device Code below with your NayaPay payment receipt to 03183515739, then enter the 6-digit code from Admin.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
+          Text("Select Product Module", style = MaterialTheme.typography.labelLarge)
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            EntProductCatalog.entries.forEach { prod ->
+              FilterChip(
+                selected = selectedProduct == prod,
+                onClick = {
+                  selectedProduct = prod
+                  regenerateRequest()
+                },
+                label = { Text(prod.productId) },
+              )
+            }
+          }
+
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.padding(12.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Your Short Device Code (Epoch #$pinEpoch)",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                  text = shortRequestCode,
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                  fontFamily = FontFamily.Monospace,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+              }
+              Spacer(Modifier.width(8.dp))
+              FilledTonalButton(
+                onClick = {
+                  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  cm.setPrimaryClip(ClipData.newPlainText("ENT Prep Device Code", shortRequestCode))
+                  statusBanner = false to "Copied Short Device Code $shortRequestCode"
+                },
+              ) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Copy")
+              }
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            TextButtonOrSwitchEpochRow(
+              epoch = pinEpoch,
+              minEpoch = maxOf(1, settings.highestActivatedEpoch),
+              onEpochChange = { pinEpoch = it },
+            )
+            OutlinedButton(onClick = { shareShortCodeViaApps() }) {
+              Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("Share Code")
+            }
+          }
+
+          OutlinedTextField(
+            value = enteredPin,
+            onValueChange = { input ->
+              enteredPin = input.filter { it.isDigit() }.take(6)
+            },
+            label = { Text("Enter 6-Digit Activation Code") },
+            placeholder = { Text("e.g. 482913") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+          )
+
+          Button(
+            onClick = {
+              scope.launch {
+                isBusy = true
+                statusBanner = null
+                runCatching {
+                  drmManager.activateWithPinCode(
+                    pinCode = enteredPin,
+                    product = selectedProduct,
+                    epoch = pinEpoch,
+                    customerName = studentName,
+                    paymentReference = paymentReference,
+                  )
+                }
+                  .onSuccess { onActivated() }
+                  .onFailure { err -> statusBanner = true to (err.message ?: "6-digit activation failed.") }
+                isBusy = false
+              }
+            },
+            enabled = !isBusy && enteredPin.length == 6,
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(50.dp),
+            shape = RoundedCornerShape(12.dp),
+          ) {
+            if (isBusy) {
+              CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+              Spacer(Modifier.width(8.dp))
+              Text("Verifying 6-Digit Code & Decrypting...")
+            } else {
+              Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(8.dp))
+              Text("Activate with 6-Digit Code", fontWeight = FontWeight.Bold)
+            }
+          }
         }
       }
     }
@@ -698,6 +888,32 @@ fun ActivationScreen(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun TextButtonOrSwitchEpochRow(
+  epoch: Int,
+  minEpoch: Int,
+  onEpochChange: (Int) -> Unit,
+) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(
+      text = "Epoch #$epoch",
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    TextButton(
+      onClick = { onEpochChange((epoch - 1).coerceAtLeast(minEpoch)) },
+      enabled = epoch > minEpoch,
+    ) {
+      Text("-")
+    }
+    TextButton(
+      onClick = { onEpochChange((epoch + 1).coerceAtMost(99)) },
+    ) {
+      Text("+")
     }
   }
 }

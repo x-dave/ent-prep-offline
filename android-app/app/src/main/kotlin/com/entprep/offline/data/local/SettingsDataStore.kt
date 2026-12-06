@@ -36,6 +36,8 @@ data class AppSettings(
   val verifiedTotalCount: Int = 0,
   val highestActivatedEpoch: Int = 0,
   val licensedCustomerId: String = "",
+  val pinFailedAttempts: Int = 0,
+  val pinLockedUntilMs: Long = 0L,
 )
 
 class SettingsRepository(private val dataStore: DataStore<Preferences>) {
@@ -53,6 +55,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     val VERIFIED_TOTAL = intPreferencesKey("verified_total_count")
     val HIGHEST_EPOCH = intPreferencesKey("highest_activated_epoch")
     val LICENSED_CUST_ID = stringPreferencesKey("licensed_customer_id")
+    val PIN_FAILED_ATTEMPTS = intPreferencesKey("pin_failed_attempts")
+    val PIN_LOCKED_UNTIL_MS = longPreferencesKey("pin_locked_until_ms")
   }
 
   val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
@@ -72,6 +76,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
       verifiedTotalCount = prefs[Keys.VERIFIED_TOTAL] ?: 0,
       highestActivatedEpoch = prefs[Keys.HIGHEST_EPOCH] ?: 0,
       licensedCustomerId = prefs[Keys.LICENSED_CUST_ID] ?: "",
+      pinFailedAttempts = prefs[Keys.PIN_FAILED_ATTEMPTS] ?: 0,
+      pinLockedUntilMs = prefs[Keys.PIN_LOCKED_UNTIL_MS] ?: 0L,
     )
   }
 
@@ -128,6 +134,31 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
       if (epoch > prev) {
         it[Keys.HIGHEST_EPOCH] = epoch
       }
+    }
+  }
+
+  suspend fun recordPinFailure(nowMs: Long = System.currentTimeMillis()): Pair<Int, Long> {
+    var outAttempts = 0
+    var outLockUntil = 0L
+    dataStore.edit {
+      val attempts = (it[Keys.PIN_FAILED_ATTEMPTS] ?: 0) + 1
+      val lockUntil = when {
+        attempts >= 10 -> Long.MAX_VALUE
+        attempts >= 5 -> nowMs + (60_000L shl (attempts - 5).coerceAtMost(4))
+        else -> 0L
+      }
+      it[Keys.PIN_FAILED_ATTEMPTS] = attempts
+      it[Keys.PIN_LOCKED_UNTIL_MS] = lockUntil
+      outAttempts = attempts
+      outLockUntil = lockUntil
+    }
+    return outAttempts to outLockUntil
+  }
+
+  suspend fun resetPinFailures() {
+    dataStore.edit {
+      it[Keys.PIN_FAILED_ATTEMPTS] = 0
+      it[Keys.PIN_LOCKED_UNTIL_MS] = 0L
     }
   }
 

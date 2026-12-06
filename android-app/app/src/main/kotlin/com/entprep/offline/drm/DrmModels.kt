@@ -37,6 +37,13 @@ data class SignedLicenseEnvelope(
 )
 
 @Serializable
+data class PinActivationEnvelope(
+  val format: String = "ENTPREP_PIN_V1",
+  @SerialName("payload_b64") val payloadB64: String,
+  @SerialName("device_signature_b64") val deviceSignatureB64: String,
+)
+
+@Serializable
 data class LicensePayload(
   @SerialName("schema_version") val schemaVersion: Int = 1,
   @SerialName("license_id") val licenseId: String,

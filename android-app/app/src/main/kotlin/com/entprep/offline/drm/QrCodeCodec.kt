@@ -6,6 +6,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
@@ -56,20 +57,31 @@ object QrCodeCodec {
     val hints = mapOf(
       EncodeHintType.CHARACTER_SET to "UTF-8",
       EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.L,
-      EncodeHintType.MARGIN to 2,
+      EncodeHintType.MARGIN to 4,
     )
-    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
-    val width = matrix.width
-    val height = matrix.height
-    val pixels = IntArray(width * height)
-    for (y in 0 until height) {
-      val offset = y * width
-      for (x in 0 until width) {
-        pixels[offset + x] = if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+    // Encode at native 1px/module resolution and integer-upscale so every module has exact uniform pixel size.
+    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
+    val mw = matrix.width
+    val mh = matrix.height
+    val scale = maxOf(1, sizePx / maxOf(mw, mh))
+    val outW = mw * scale
+    val outH = mh * scale
+    val pixels = IntArray(outW * outH)
+    for (my in 0 until mh) {
+      for (mx in 0 until mw) {
+        val color = if (matrix.get(mx, my)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        val startY = my * scale
+        val startX = mx * scale
+        for (dy in 0 until scale) {
+          val rowOffset = (startY + dy) * outW + startX
+          for (dx in 0 until scale) {
+            pixels[rowOffset + dx] = color
+          }
+        }
       }
     }
-    return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-      setPixels(pixels, 0, width, 0, 0, width, height)
+    return Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888).apply {
+      setPixels(pixels, 0, outW, 0, 0, outW, outH)
     }
   }
 
@@ -79,11 +91,16 @@ object QrCodeCodec {
     val pixels = IntArray(w * h)
     bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
     val source = RGBLuminanceSource(w, h, pixels)
-    val binary = BinaryBitmap(HybridBinarizer(source))
     val hints = mapOf(
       DecodeHintType.TRY_HARDER to true,
       DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
     )
-    return QRCodeReader().decode(binary, hints).text
+    val reader = QRCodeReader()
+    return try {
+      reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text
+    } catch (_: Exception) {
+      reader.reset()
+      reader.decode(BinaryBitmap(GlobalHistogramBinarizer(source)), hints).text
+    }
   }
 }

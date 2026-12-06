@@ -287,8 +287,13 @@ fun SettingsScreen(
               fontFamily = FontFamily.Monospace,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val isPinMode = act.license.licenseId.startsWith("PIN-")
             Text(
-              text = "Ed25519 PubKey FP: ${DrmPublicKeyConfig.ED25519_PUBLIC_KEY_FINGERPRINT} • APK Cert: ${act.tamperReport.apkSigningCertSha256}",
+              text = if (isPinMode) {
+                "Activation Mode: 6-Digit Offline Code • APK Cert: ${act.tamperReport.apkSigningCertSha256}"
+              } else {
+                "Ed25519 PubKey FP: ${DrmPublicKeyConfig.ED25519_PUBLIC_KEY_FINGERPRINT} • APK Cert: ${act.tamperReport.apkSigningCertSha256}"
+              },
               style = MaterialTheme.typography.labelSmall,
               fontFamily = FontFamily.Monospace,
               color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -33,15 +33,23 @@
 
 ## 2. Launching & Using the Python Admin Tool (`admin-tool/`)
 
-Requires Python 3.10+ and `cryptography` + `pillow`:
+Requires Python 3.10+ (`pip install cryptography pillow qrcode`):
 
 ```bash
 cd admin-tool
-pip install cryptography pillow
 
-# Launch Desktop Admin Dashboard (Tkinter)
+# Recommended: Browser Admin Portal (http://127.0.0.1:8765)
+python admin_web.py
+
+# Or Desktop Admin Dashboard (Tkinter)
 python admin_dashboard.py
 ```
+
+### 100% Offline 6-Digit Code Activation
+- Students pay via **NayaPay (`03183515739`)**, tap **Copy / Share Code** for their checksummed **Short Device Code** (`ENT-XXXX-XXXX-C1-XX`), and send both to `03183515739`.
+- Admin uses **Tab 1 (`Quick 6-Digit Code`)** in `admin_web.py` / `admin_dashboard.py` (or `python admin_cli.py generate-pin --code ... --ref ...`) to record payment and generate a deterministic 6-digit code (`PBKDF2WithHmacSHA256`, `65,536` iterations, bound to device prefix, product tier & epoch).
+- The APK carries an AES-256-GCM encrypted `assets/drm/bundled_vault.bin` (`22` assets, zero plaintext) + persistent DataStore brute-force protection (exponential cooldown at `5` failed attempts, locked at `10`). After activation, `active_pin_activation.json` is sealed locally using the device's `AndroidKeyStore` ECDSA keypair.
+- **Security Note**: 6-digit offline activation keeps the Ed25519 private signing key strictly on the admin PC, but because APK-side 6-digit verification uses `PinVaultConfig.kt` + `bundled_vault.bin`, it offers lower resistance against full APK decompilation/reverse-engineering than `.entbundle`/`.entlic` Ed25519 activation.
 
 Or run scripted CLI workflows:
 

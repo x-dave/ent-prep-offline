@@ -5,12 +5,12 @@ An offline-first Otolaryngology (ENT) study ecosystem built around **1,434 medic
 <div align="center">
 
 <a href="https://github.com/x-dave/ent-prep-offline/releases/latest/download/ent-prep-offline-v2.0.0.apk">
-  <img src="docs/assets/download-apk.svg" alt="Download Android APK v2.0.0 (30.4 MB, Offline DRM)" width="460" />
+  <img src="docs/assets/download-apk.svg" alt="Download Android APK v2.0.0 (36.3 MB, Offline DRM)" width="460" />
 </a>
 
 **[Direct Download: `ent-prep-offline-v2.0.0.apk`](https://github.com/x-dave/ent-prep-offline/releases/latest/download/ent-prep-offline-v2.0.0.apk)** • **[All Releases](https://github.com/x-dave/ent-prep-offline/releases)**
 
-`v2.0.0` • `Android 8.0+ (minSdk 26)` • `30.4 MB (31,929,003 bytes)` • `Zero Network Permissions` • `SHA-256: dccfe358df7cafeef9f3d483c426cd9f5082430681cea9726a45fe67725e1797`
+`v2.0.0` • `Android 8.0+ (minSdk 26)` • `36.3 MB (38,106,643 bytes)` • `Zero Network Permissions` • `SHA-256: 3ab6f108b040412fe8d051769337bbb1a4adf4746b75da99e2073d57efa5ce2a`
 
 </div>
 
@@ -18,8 +18,8 @@ An offline-first Otolaryngology (ENT) study ecosystem built around **1,434 medic
 
 ## Key Components
 
-1. **Android Application (`android-app/`)** — Native Kotlin + Jetpack Compose + Material 3 + Navigation 3 + Room SQLite encrypted with **SQLCipher**, device-bound **Android Keystore** keys, **Ed25519** signature verification, **AES-256-GCM** Study Vault (`PDFs`, `Notes`, `Past Papers`, `Diagrams`), QR code request/license exchange (`ZXing`), WhatsApp/FileProvider sharing, and `FLAG_SECURE` screen protection.
-2. **Python Admin Dashboard (`admin-tool/`)** — Local Tkinter console (`Open-Admin-Dashboard.bat` / `admin_dashboard.py`) + CLI (`admin_cli.py`) to manage customers, record one-time lifetime purchases, review **Activation Requests**, manually verify payments, approve/reject requests, bind or replace devices, encrypt unique per-customer `.entpack` / `.entbundle` archives, and export signed `.entlic` files and License QR PNGs using an admin-only Ed25519 private key.
+1. **Android Application (`android-app/`)** — Native Kotlin + Jetpack Compose + Material 3 + Navigation 3 + Room SQLite encrypted with **SQLCipher**, device-bound **Android Keystore** keys, **6-Digit Offline Activation** & **Ed25519** signed license verification, **AES-256-GCM** Study Vault (`PDFs`, `Notes`, `Past Papers`, `Diagrams`), QR code request/license exchange (`ZXing`), WhatsApp/FileProvider sharing, NayaPay (`03183515739`) payment instructions, and `FLAG_SECURE` screen protection.
+2. **Python Admin Portal & Desktop Console (`admin-tool/`)** — Local browser portal (`Open-Web-Admin-Portal.bat` / `admin_web.py` at `http://127.0.0.1:8765`) + Tkinter console (`Open-Admin-Dashboard.bat` / `admin_dashboard.py`) + CLI (`admin_cli.py`) to issue **6-digit activation codes**, verify NayaPay payments, review QR/JSON **Activation Requests**, manage customers/purchases, bind or replace devices, encrypt unique `.entpack` / `.entbundle` archives, and export signed `.entlic` files & QR PNGs.
 3. **Protected Study Materials Corpus (`study-materials/` & `pdfs/`)** — Original source PDFs (`EAR_pool.pdf`, `NOSE_pool.pdf`, `THROAT_pool.pdf`), clinical revision notes, exam-tagged past papers, and ENT reference PNG diagrams packaged & AES-256-GCM encrypted per customer by `admin-tool`.
 4. **Verified Dataset & Moodle XML (`dataset/`)** — All **1,434** deduplicated, audited MCQs (`Ear: 437`, `Nose: 382`, `Throat: 615`), including **114** corrected answer keys and clinical rationales.
 5. **Reproducible Processing Scripts (`scripts/`)** — PDF extraction, cleaning, Moodle XML generation/validation, chapter classification, and DB build utilities.
@@ -41,7 +41,7 @@ An offline-first Otolaryngology (ENT) study ecosystem built around **1,434 medic
 
 - **Zero Network Permissions**: [`android-app/app/src/main/AndroidManifest.xml`](android-app/app/src/main/AndroidManifest.xml) removes `INTERNET`, `ACCESS_NETWORK_STATE`, and `ACCESS_WIFI_STATE` (`tools:node="remove"`).
 - **One-Time Purchase / Lifetime Access**: `ONE_TIME_LIFETIME` licenses with no subscriptions or recurring billing.
-- **Zero Plaintext MCQs or Private Keys in APK**: Only the 32-byte **Ed25519 Public Verification Key** (`DrmPublicKeyConfig.kt`) ships inside the APK; `assets/` carries no plaintext MCQs or private signing keys.
+- **Zero Plaintext MCQs or Private Keys in APK**: Only the 32-byte **Ed25519 Public Verification Key** (`DrmPublicKeyConfig.kt`) and AES-256-GCM encrypted `assets/drm/bundled_vault.bin` (for 6-digit offline mode) ship inside the APK; `assets/` carries zero plaintext MCQs and zero Ed25519 private signing keys.
 - **Device-Bound Keystore Protection**: Each device generates non-exportable `ECDSA P-256`, `RSA-2048 OAEP`, and `AES-256-GCM` keys in `AndroidKeyStore`. Both the SQLCipher DB passphrase and the customer's unwrapped Content Encryption Key (`CEK`) are sealed inside hardware-backed Keystore storage.
 - **Anti-Tampering & `FLAG_SECURE`**: Enforces Ed25519 verification, live Keystore challenge-response, monotonic `license_epoch` rollback prevention, AES-256-GCM + SHA-256 asset verification, on-disk SQLCipher header checks, and `FLAG_SECURE` across protected viewers & quiz screens.
 
@@ -59,12 +59,14 @@ ent-prep-offline/
 │   ├── DATABASE_SCHEMA.md         # 9 Room SQLCipher tables, FKs & identity hash
 │   ├── JSON_IMPORT_FORMAT.md      # Custom local JSON expansion & backup schemas
 │   └── OFFLINE_VERIFICATION.md    # APK permission audit & Python/Android verification results
-├── admin-tool/                    # Local Admin Dashboard & Packaging Suite
-│   ├── Open-Admin-Dashboard.bat   # Windows 1-click launcher
-│   ├── admin_dashboard.py         # Tkinter Desktop UI (Requests Inbox, Purchases, Transfers, Keys)
+├── admin-tool/                    # Local Admin Portal, Desktop Console & CLI
+│   ├── Open-Web-Admin-Portal.bat  # Windows 1-click Browser Portal launcher (http://127.0.0.1:8765)
+│   ├── admin_web.py               # Local Browser Admin Portal (6-Digit PINs, Inbox, Customers, Keys)
+│   ├── Open-Admin-Dashboard.bat   # Windows 1-click Tkinter console launcher
+│   ├── admin_dashboard.py         # Tkinter Desktop UI (6-Digit PINs, Inbox, Purchases, Transfers)
 │   ├── admin_cli.py               # Scriptable Admin CLI
 │   ├── admin_db.py                # Local SQLite admin_vault.db manager
-│   ├── drm_crypto.py              # Ed25519 signing, ECDSA verification, RSA-OAEP & AES-GCM
+│   ├── drm_crypto.py              # Ed25519 signing, PBKDF2 6-digit PINs, ECDSA, RSA-OAEP & AES-GCM
 │   ├── prepare_study_materials.py # Clinical notes, past papers & diagram generator
 │   └── test_admin_drm.py          # Admin & encryption pipeline unit tests
 ├── study-materials/               # Source clinical notes, past papers & anatomical diagrams
@@ -78,21 +80,21 @@ ent-prep-offline/
 
 ## Quick Start
 
-### 1. Open the Python Admin Dashboard (Admin PC)
+### 1. Open the Admin Portal (Admin PC)
 Requires Python 3.10+ (`pip install cryptography pillow qrcode`):
 
-- **Windows Double-Click**: Open [`admin-tool/Open-Admin-Dashboard.bat`](admin-tool/Open-Admin-Dashboard.bat)
-- **Or Terminal**:
+- **Browser Admin Portal (Recommended)**: Double-click [`admin-tool/Open-Web-Admin-Portal.bat`](admin-tool/Open-Web-Admin-Portal.bat) or run:
 ```bash
 cd admin-tool
-python admin_dashboard.py
+python admin_web.py
 ```
+- **Desktop Tkinter Console**: Open [`admin-tool/Open-Admin-Dashboard.bat`](admin-tool/Open-Admin-Dashboard.bat) or run `python admin_dashboard.py`.
 
 ### 2. Student Offline Activation Workflow (No Internet Needed)
 1. Install [`ent-prep-offline-v2.0.0.apk`](https://github.com/x-dave/ent-prep-offline/releases/latest/download/ent-prep-offline-v2.0.0.apk) on Android 8.0+.
-2. App generates a unique Keystore-signed **Activation Request** (`request_id`, `product_id`, `app_version`, `content_package_id`, `device_id`, public keys) displayed as a QR code (`ENTREQZ1:...`), exportable as `.json`, or shareable via WhatsApp.
-3. Admin imports the request in **Tab 1 (`Activation Requests Inbox`)**, verifies payment manually, clicks **Approve & Generate Signed License**, and sends back the `.entbundle` (or `.entlic` / License QR PNG + `.entpack`).
-4. Student imports the file or License QR image inside **ENT Prep** -> Ed25519 signature, device binding, and AES-256-GCM integrity verify offline, unlocking the encrypted SQLCipher bank and Study Vault.
+2. Send payment via **NayaPay (`03183515739`)** and send the payment receipt with either:
+   - **Quick 6-Digit Code**: Tap **Copy / Share Code** on your Short Device Code (`ENT-XXXX-XXXX-C1-XX`), receive a **6-digit code** from Admin in **Tab 1**, and enter it inside the app (**brute-force rate limited** + Keystore device-bound), **or**
+   - **Ed25519 File / QR Flow**: Share your QR (`ENTREQZ1:...`) or `.json` request -> Admin approves in **Tab 2** -> import `.entbundle` (or `.entlic` / License QR PNG + `.entpack`).
 
 ### 3. Build & Test Android Project
 ```bash

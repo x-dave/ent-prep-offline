@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
+import re
 import sys
 import time
 import zipfile
@@ -32,6 +34,7 @@ VAULT_DIR = Path(__file__).resolve().parent / "vault"
 PRIVATE_KEY_PATH = VAULT_DIR / "ed25519_private.pem"
 PUBLIC_KEY_PEM_PATH = VAULT_DIR / "ed25519_public.pem"
 PUBLIC_KEY_B64_PATH = VAULT_DIR / "ed25519_public.b64"
+PIN_CONFIG_FILENAME = "pin_config.json"
 KOTLIN_PUBKEY_CONFIG = (
     REPO_ROOT
     / "android-app"
@@ -45,6 +48,42 @@ KOTLIN_PUBKEY_CONFIG = (
     / "drm"
     / "DrmPublicKeyConfig.kt"
 )
+KOTLIN_PIN_CONFIG = (
+    REPO_ROOT
+    / "android-app"
+    / "app"
+    / "src"
+    / "main"
+    / "kotlin"
+    / "com"
+    / "entprep"
+    / "offline"
+    / "drm"
+    / "PinVaultConfig.kt"
+)
+ANDROID_BUNDLED_VAULT_ASSET = (
+    REPO_ROOT
+    / "android-app"
+    / "app"
+    / "src"
+    / "main"
+    / "assets"
+    / "drm"
+    / "bundled_vault.bin"
+)
+
+BUNDLED_CUSTOMER_ID = "BUNDLED-VAULT-V1"
+BUNDLED_CUSTOMER_NAME = "Offline 6-Digit Activation"
+BUNDLED_PACK_ID = "ENT-BUNDLED-PACK-V1"
+PIN_PBKDF2_ITERATIONS = 65536
+
+PRODUCT_SHORT_TAGS = {
+    "ENT-PREP-COMPLETE": "C",
+    "ENT-PREP-EAR": "E",
+    "ENT-PREP-NOSE": "N",
+    "ENT-PREP-THROAT": "T",
+}
+TAG_TO_PRODUCT_ID = {v: k for k, v in PRODUCT_SHORT_TAGS.items()}
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import classify_chapters  # noqa: E402
@@ -547,3 +586,228 @@ def build_unified_activation_bundle(
         zf.writestr("license.entlic", license_json.encode("utf-8"))
         zf.write(pack_path, arcname="content.entpack")
     return output_bundle_path
+
+
+# ---------------- 100% OFFLINE 6-DIGIT PIN ACTIVATION SUPPORT ----------------
+
+def _extract_pin_config_from_kotlin(kt_path: Path) -> tuple[str, str] | None:
+    if not kt_path.exists():
+        return None
+    txt = kt_path.read_text(encoding="utf-8")
+    m_pin = re.search(r'PIN_HMAC_SECRET_B64[^"]*"([^"]+)"', txt)
+    m_vault = re.search(r'BUNDLED_VAULT_KEY_B64[^"]*"([^"]+)"', txt)
+    if m_pin and m_vault:
+        return m_pin.group(1).strip(), m_vault.group(1).strip()
+    return None
+
+
+def sync_pin_config_to_android(
+    pin_hmac_secret_b64: str,
+    bundled_vault_key_b64: str,
+    *,
+    target_kt: Path = KOTLIN_PIN_CONFIG,
+    target_vault_bin: Path = ANDROID_BUNDLED_VAULT_ASSET,
+    build_vault: bool = True,
+) -> dict[str, Any]:
+    """Write PinVaultConfig.kt + AES-256-GCM encrypted `assets/drm/bundled_vault.bin` for 6-digit offline mode."""
+    secret_raw = b64_decode(pin_hmac_secret_b64)
+    vault_key_raw = b64_decode(bundled_vault_key_b64)
+    if len(vault_key_raw) != 32:
+        raise ValueError("Bundled vault AES key must be 32 bytes")
+    fp = hashlib.sha256(secret_raw + vault_key_raw).hexdigest()[:12].upper()
+
+    manifest = None
+    if build_vault:
+        manifest = build_encrypted_content_pack(
+            target_vault_bin,
+            customer_id=BUNDLED_CUSTOMER_ID,
+            customer_name=BUNDLED_CUSTOMER_NAME,
+            pack_id=BUNDLED_PACK_ID,
+            customer_cek=vault_key_raw,
+            purchased_subjects=list(ALL_SUBJECTS),
+            purchased_material_types=list(ALL_MATERIAL_TYPES),
+        )
+
+    target_kt.parent.mkdir(parents=True, exist_ok=True)
+    kt_source = f'''package com.entprep.offline.drm
+
+/**
+ * Configuration for 100% offline 6-digit activation code + bundled AES-256-GCM study vault.
+ * Distinct from the admin-only Ed25519 private signing key (which NEVER ships inside the APK).
+ * Config SHA-256 Fingerprint: {fp}
+ */
+object PinVaultConfig {{
+  const val PIN_HMAC_SECRET_B64: String =
+    "{pin_hmac_secret_b64}"
+  const val BUNDLED_VAULT_KEY_B64: String =
+    "{bundled_vault_key_b64}"
+  const val BUNDLED_CUSTOMER_ID: String = "{BUNDLED_CUSTOMER_ID}"
+  const val BUNDLED_PACK_ID: String = "{BUNDLED_PACK_ID}"
+  const val BUNDLED_VAULT_ASSET_PATH: String = "drm/bundled_vault.bin"
+  const val PIN_PBKDF2_ITERATIONS: Int = {PIN_PBKDF2_ITERATIONS}
+  const val PIN_CONFIG_FINGERPRINT: String = "{fp}"
+}}
+'''
+    target_kt.write_text(kt_source, encoding="utf-8")
+    return {
+        "fingerprint": fp,
+        "kotlin_config_path": str(target_kt),
+        "bundled_vault_path": str(target_vault_bin),
+        "asset_count": len(manifest["assets"]) if manifest else 0,
+    }
+
+
+def ensure_pin_config(
+    vault_dir: Path = VAULT_DIR,
+    *,
+    sync_android: bool = False,
+) -> dict[str, Any]:
+    """Load or create 6-digit PIN derivation secret + bundled vault AES key in admin vault."""
+    vault_dir.mkdir(parents=True, exist_ok=True)
+    cfg_path = vault_dir / PIN_CONFIG_FILENAME
+
+    if cfg_path.exists():
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        pin_b64 = data["pin_hmac_secret_b64"]
+        vault_b64 = data["bundled_vault_key_b64"]
+    else:
+        hydrated = (
+            _extract_pin_config_from_kotlin(KOTLIN_PIN_CONFIG)
+            if vault_dir.resolve() == VAULT_DIR.resolve()
+            else None
+        )
+        if hydrated:
+            pin_b64, vault_b64 = hydrated
+        else:
+            pin_b64 = b64_encode(os.urandom(32))
+            vault_b64 = b64_encode(os.urandom(32))
+        cfg_path.write_text(
+            json.dumps(
+                {
+                    "pin_hmac_secret_b64": pin_b64,
+                    "bundled_vault_key_b64": vault_b64,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        try:
+            os.chmod(cfg_path, 0o600)
+        except OSError:
+            pass
+
+    fp = hashlib.sha256(b64_decode(pin_b64) + b64_decode(vault_b64)).hexdigest()[:12].upper()
+    sync_meta: dict[str, Any] = {}
+    if sync_android:
+        sync_meta = sync_pin_config_to_android(pin_b64, vault_b64)
+    return {
+        "pin_hmac_secret_b64": pin_b64,
+        "bundled_vault_key_b64": vault_b64,
+        "fingerprint": fp,
+        "config_path": str(cfg_path),
+        **sync_meta,
+    }
+
+
+def normalize_device_short(device_id_or_short: str) -> str:
+    cleaned = re.sub(r"[^0-9A-Za-z]", "", device_id_or_short.strip()).upper()
+    if cleaned.startswith("ENT"):
+        cleaned = cleaned[3:]
+    if len(cleaned) < 8 or not re.fullmatch(r"[0-9A-F]+", cleaned[:8]):
+        raise ValueError("Device reference must begin with at least 8 hex characters (0-9, A-F).")
+    return cleaned[:8]
+
+
+def format_short_request_code(
+    device_id_or_short: str,
+    product_id: str = "ENT-PREP-COMPLETE",
+    epoch: int = 1,
+) -> str:
+    dev_short = normalize_device_short(device_id_or_short)
+    tag = PRODUCT_SHORT_TAGS.get(product_id)
+    if not tag:
+        raise ValueError(f"Unsupported product_id for short code: {product_id}")
+    ep = max(1, int(epoch))
+    chk = hashlib.sha256(f"CHK|{dev_short}|{product_id}|{ep}".encode("utf-8")).hexdigest()[:2].upper()
+    return f"ENT-{dev_short[:4]}-{dev_short[4:8]}-{tag}{ep}-{chk}"
+
+
+def parse_short_request_code(
+    raw_input: str,
+    *,
+    default_product_id: str = "ENT-PREP-COMPLETE",
+    default_epoch: int = 1,
+) -> dict[str, Any]:
+    """Parse `ENT-XXXX-XXXX-C1-7B` short codes or bare 8..32 hex Device IDs."""
+    text = raw_input.strip().upper()
+    m = re.fullmatch(
+        r"(?:ENT-)?([0-9A-F]{4})-?([0-9A-F]{4})(?:-?([CENT])(\d+)(?:-?([0-9A-F]{2}))?)?",
+        text,
+    )
+    if m:
+        dev_short = m.group(1) + m.group(2)
+        tag = m.group(3)
+        ep_str = m.group(4)
+        chk = m.group(5)
+        product_id = TAG_TO_PRODUCT_ID[tag] if tag else default_product_id
+        epoch = int(ep_str) if ep_str else int(default_epoch)
+        if chk:
+            expected_chk = (
+                hashlib.sha256(f"CHK|{dev_short}|{product_id}|{epoch}".encode("utf-8"))
+                .hexdigest()[:2]
+                .upper()
+            )
+            if not hmac.compare_digest(chk, expected_chk):
+                raise ValueError(
+                    f"Short device code checksum mismatch (got {chk}, expected {expected_chk}). Check for typos."
+                )
+        return {
+            "short_code": format_short_request_code(dev_short, product_id, epoch),
+            "device_short": dev_short,
+            "product_id": product_id,
+            "epoch": epoch,
+        }
+
+    # Bare full 16..32 hex Device ID
+    if re.fullmatch(r"[0-9A-F]{8,64}", text):
+        dev_short = text[:8]
+        return {
+            "short_code": format_short_request_code(dev_short, default_product_id, default_epoch),
+            "device_short": dev_short,
+            "product_id": default_product_id,
+            "epoch": int(default_epoch),
+        }
+
+    raise ValueError(
+        "Invalid Short Request Code. Expected e.g. ENT-4F9A-1C20-C1-B7 or 8+ hex Device ID."
+    )
+
+
+def compute_pin_for_device(
+    device_id_or_short: str,
+    product_id: str = "ENT-PREP-COMPLETE",
+    epoch: int = 1,
+    *,
+    pin_hmac_secret_b64: str,
+) -> str:
+    """Compute a deterministic 6-digit offline activation PIN using PBKDF2-HMAC-SHA256 + RFC 4226 truncation."""
+    dev_short = normalize_device_short(device_id_or_short)
+    if product_id not in PRODUCT_SHORT_TAGS:
+        raise ValueError(f"Unsupported product_id: {product_id}")
+    ep = max(1, int(epoch))
+    salt = f"ENTPREP-PIN-V1|{dev_short}|{product_id}|{ep}".encode("utf-8")
+    dk = hashlib.pbkdf2_hmac(
+        "sha256",
+        pin_hmac_secret_b64.strip().encode("ascii"),
+        salt,
+        PIN_PBKDF2_ITERATIONS,
+        dklen=32,
+    )
+    offset = dk[-1] & 0x0F
+    binary = (
+        ((dk[offset] & 0x7F) << 24)
+        | ((dk[offset + 1] & 0xFF) << 16)
+        | ((dk[offset + 2] & 0xFF) << 8)
+        | (dk[offset + 3] & 0xFF)
+    )
+    return f"{binary % 1_000_000:06d}"

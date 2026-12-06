@@ -34,6 +34,8 @@ class AuthorizationArtifacts:
     qr_path: Path
     pack_path: Path | None
     bundle_path: Path | None
+    pin_code: str = ""
+    short_code: str = ""
 
 
 class AdminVault:
@@ -145,6 +147,24 @@ class AdminVault:
                     license_id TEXT NOT NULL DEFAULT '',
                     created_at_ms INTEGER NOT NULL,
                     decided_at_ms INTEGER
+                );
+
+                CREATE TABLE IF NOT EXISTS pin_activations (
+                    pin_row_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    short_code TEXT NOT NULL,
+                    device_short TEXT NOT NULL,
+                    product_id TEXT NOT NULL,
+                    license_epoch INTEGER NOT NULL,
+                    pin_code TEXT NOT NULL,
+                    customer_id TEXT NOT NULL DEFAULT '',
+                    purchase_id TEXT NOT NULL DEFAULT '',
+                    customer_name TEXT NOT NULL DEFAULT '',
+                    customer_contact TEXT NOT NULL DEFAULT '',
+                    amount_paid TEXT NOT NULL DEFAULT '2500 PKR',
+                    payment_method TEXT NOT NULL DEFAULT 'NayaPay',
+                    payment_reference TEXT NOT NULL DEFAULT '',
+                    request_id TEXT NOT NULL DEFAULT '',
+                    created_at_ms INTEGER NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS audit_log (
@@ -451,6 +471,15 @@ class AdminVault:
                 bundle_path = cust_dir / f"{cust['customer_id']}_E{next_epoch}.entbundle"
                 dc.build_unified_activation_bundle(bundle_path, lic_json, pack_path)
 
+            pin_cfg = dc.ensure_pin_config(self.vault_dir, sync_android=False)
+            short_code = dc.format_short_request_code(req.device_id, req.product_id, next_epoch)
+            pin_code = dc.compute_pin_for_device(
+                req.device_id,
+                req.product_id,
+                next_epoch,
+                pin_hmac_secret_b64=pin_cfg["pin_hmac_secret_b64"],
+            )
+
             return AuthorizationArtifacts(
                 license_id=license_id,
                 customer_id=cust["customer_id"],
@@ -464,6 +493,8 @@ class AdminVault:
                 qr_path=qr_path,
                 pack_path=pack_path,
                 bundle_path=bundle_path,
+                pin_code=pin_code,
+                short_code=short_code,
             )
 
     def replace_device_and_reissue(
@@ -849,4 +880,131 @@ class AdminVault:
                 rows = conn.execute(
                     "SELECT * FROM activation_requests ORDER BY created_at_ms DESC"
                 ).fetchall()
+            return [dict(r) for r in rows]
+
+    # ---------------- 6-DIGIT OFFLINE PIN ACTIVATION WORKFLOW ----------------
+    def ensure_pin_keys(self, sync_android: bool = False) -> dict[str, Any]:
+        info = dc.ensure_pin_config(self.vault_dir, sync_android=sync_android)
+        if sync_android:
+            with self._connect() as conn:
+                self._log(
+                    conn,
+                    "PIN_VAULT_SYNCED",
+                    "",
+                    f"Built bundled encrypted APK vault ({info.get('asset_count', 0)} assets) & PinVaultConfig FP={info['fingerprint']}",
+                )
+        return info
+
+    def issue_pin_activation(
+        self,
+        raw_short_code_or_device: str,
+        *,
+        payment_reference: str,
+        customer_name: str = "NayaPay Student",
+        customer_contact: str = "",
+        amount_paid: str | None = None,
+        payment_method: str = "NayaPay",
+        product_id: str | None = None,
+        epoch: int | None = None,
+        request_id: str = "",
+    ) -> dict[str, Any]:
+        """Verify manual payment receipt and generate an offline 6-digit activation code."""
+        ref = payment_reference.strip()
+        if not ref:
+            raise ValueError("NayaPay payment receipt / reference is required before generating a 6-digit code.")
+
+        parsed = dc.parse_short_request_code(
+            raw_short_code_or_device,
+            default_product_id=product_id or "ENT-PREP-COMPLETE",
+            default_epoch=epoch or 1,
+        )
+        final_product = product_id or parsed["product_id"]
+        final_epoch = int(epoch) if epoch is not None else int(parsed["epoch"])
+        dev_short = parsed["device_short"]
+        canonical_short = dc.format_short_request_code(dev_short, final_product, final_epoch)
+
+        pin_cfg = dc.ensure_pin_config(self.vault_dir, sync_android=False)
+        pin_code = dc.compute_pin_for_device(
+            dev_short,
+            final_product,
+            final_epoch,
+            pin_hmac_secret_b64=pin_cfg["pin_hmac_secret_b64"],
+        )
+
+        prod_meta = dc.PRODUCT_CATALOG.get(final_product, dc.PRODUCT_CATALOG["ENT-PREP-COMPLETE"])
+        amt = amount_paid.strip() if amount_paid and amount_paid.strip() else prod_meta["default_amount"]
+        cname = customer_name.strip() or f"Student ({dev_short})"
+        ccontact = customer_contact.strip()
+        pmethod = payment_method.strip() or "NayaPay"
+        now_ms = int(time.time() * 1000)
+
+        # Create/link customer & verified one-time purchase record cleanly
+        cust_id = self.create_customer(full_name=cname, email=ccontact, phone=ccontact)
+        purchase_id = self.create_purchase(
+            cust_id,
+            amount_paid=amt,
+            payment_method=pmethod,
+            payment_reference=ref,
+            purchased_subjects=prod_meta["subjects"],
+            verified=True,
+        )
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO pin_activations (
+                    short_code, device_short, product_id, license_epoch, pin_code,
+                    customer_id, purchase_id, customer_name, customer_contact,
+                    amount_paid, payment_method, payment_reference, request_id, created_at_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    canonical_short,
+                    dev_short,
+                    final_product,
+                    final_epoch,
+                    pin_code,
+                    cust_id,
+                    purchase_id,
+                    cname,
+                    ccontact,
+                    amt,
+                    pmethod,
+                    ref,
+                    request_id,
+                    now_ms,
+                ),
+            )
+            self._log(
+                conn,
+                "PIN_CODE_ISSUED",
+                cust_id,
+                f"Issued 6-digit PIN for {canonical_short} ({final_product}, epoch={final_epoch}, ref={ref})",
+            )
+
+        whatsapp_reply = (
+            f"Payment verified! Your ENT Prep 6-digit activation code is: {pin_code}\n"
+            f"Device Code: {canonical_short}\n"
+            f"Product: {prod_meta['display_name']}\n"
+            f"Open ENT Prep -> enter {pin_code} under 'Activate with 6-Digit Code'."
+        )
+        return {
+            "pin_code": pin_code,
+            "short_code": canonical_short,
+            "device_short": dev_short,
+            "product_id": final_product,
+            "license_epoch": final_epoch,
+            "customer_id": cust_id,
+            "purchase_id": purchase_id,
+            "customer_name": cname,
+            "amount_paid": amt,
+            "payment_reference": ref,
+            "whatsapp_reply": whatsapp_reply,
+        }
+
+    def list_pin_activations(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM pin_activations ORDER BY pin_row_id DESC LIMIT ?", (limit,)
+            ).fetchall()
             return [dict(r) for r in rows]

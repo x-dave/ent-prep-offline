@@ -13,6 +13,8 @@ import com.entprep.offline.drm.DrmGateState
 import com.entprep.offline.drm.DrmLicenseVerifier
 import com.entprep.offline.drm.DrmManager
 import com.entprep.offline.drm.EntProductCatalog
+import com.entprep.offline.drm.PinActivationCodec
+import com.entprep.offline.drm.PinVaultConfig
 import com.entprep.offline.drm.QrCodeCodec
 import com.entprep.offline.drm.SealedBlob
 import kotlinx.coroutines.runBlocking
@@ -448,6 +450,147 @@ print(json.dumps({
       assertTrue(offlineMgr.verifyStoredActivation() is DrmGateState.Activated)
     } finally {
       reqJsonFile.delete()
+      tempVaultDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun crossPlatformSixDigitOfflinePinActivationLockoutAndVaultDecryption(): Unit = runBlocking {
+    val devCrypto = JvmKeystoreTestDouble("Samsung A55 / Android 14", "ANDROID_PIN_TEST")
+    val identity = devCrypto.getOrCreateDeviceIdentity()
+    val shortComplete = PinActivationCodec.formatShortRequestCode(
+      deviceId = identity.deviceId,
+      product = EntProductCatalog.COMPLETE,
+      epoch = 1,
+    )
+    val shortEarOnly = PinActivationCodec.formatShortRequestCode(
+      deviceId = identity.deviceId,
+      product = EntProductCatalog.EAR_ONLY,
+      epoch = 1,
+    )
+
+    // 1. Verify Python AdminVault generates the EXACT same 6-digit code as Android PinActivationCodec
+    val tempVaultDir = File(context.cacheDir, "py_pin_vault_${UUID.randomUUID()}").apply { mkdirs() }
+    try {
+      val pyScript = """
+import json, sys
+from pathlib import Path
+from admin_db import AdminVault
+
+vroot = Path(sys.argv[1])
+short_comp = sys.argv[2]
+short_ear = sys.argv[3]
+pin_secret = sys.argv[4]
+vault_key = sys.argv[5]
+
+vault = AdminVault(db_path=vroot/'admin.db', vault_dir=vroot, exports_dir=vroot/'exports')
+(vroot / 'pin_config.json').write_text(json.dumps({
+    'pin_hmac_secret_b64': pin_secret,
+    'bundled_vault_key_b64': vault_key,
+}), encoding='utf-8')
+
+r_comp = vault.issue_pin_activation(short_comp, payment_reference='NP-445511', customer_name='Student Complete')
+r_ear = vault.issue_pin_activation(short_ear, payment_reference='NP-445512', customer_name='Student Ear')
+print(json.dumps({'pin_complete': r_comp['pin_code'], 'pin_ear': r_ear['pin_code']}))
+""".trimIndent()
+
+      val rawOut = runAdminPython(
+        pyScript,
+        tempVaultDir.absolutePath,
+        shortComplete,
+        shortEarOnly,
+        PinVaultConfig.PIN_HMAC_SECRET_B64,
+        PinVaultConfig.BUNDLED_VAULT_KEY_B64,
+      )
+      val pyMeta = org.json.JSONObject(rawOut.lines().last { it.trim().startsWith("{") })
+      val pyPinComplete = pyMeta.getString("pin_complete")
+      val pyPinEar = pyMeta.getString("pin_ear")
+
+      assertEquals(
+        PinActivationCodec.computePin(identity.deviceId, EntProductCatalog.COMPLETE, 1),
+        pyPinComplete,
+      )
+      assertEquals(
+        PinActivationCodec.computePin(identity.deviceId, EntProductCatalog.EAR_ONLY, 1),
+        pyPinEar,
+      )
+
+      // 2. Partial subject activation (Ear-only PIN) unlocks 437 MCQs + blocks Nose PDF
+      val initEar = DatabaseInitializer(context, database, settingsRepo)
+      val mgrEar = DrmManager(context, database, initEar, settingsRepo, devCrypto)
+      val earState = mgrEar.activateWithPinCode(
+        pinCode = pyPinEar,
+        product = EntProductCatalog.EAR_ONLY,
+        epoch = 1,
+        customerName = "Student Ear",
+        paymentReference = "NP-445512",
+      )
+      assertTrue(earState is DrmGateState.Activated)
+      assertEquals(437, database.questionDao().getTotalCount())
+      val (earPdfAsset, earPdfBytes) = mgrEar.decryptProtectedAssetBytes("pdf_ear_pool")
+      assertEquals("Ear", earPdfAsset.subject)
+      assertTrue(earPdfBytes.copyOfRange(0, 4).toString(Charsets.US_ASCII) == "%PDF")
+      try {
+        mgrEar.decryptProtectedAssetBytes("pdf_nose_pool")
+        fail("Ear-only 6-digit PIN must not allow Nose PDF decryption")
+      } catch (_: Exception) {
+        // Expected
+      }
+
+      // 3. Cold-restart verification succeeds strictly offline via Keystore ECDSA + sealed CEK
+      val mgrRestart = DrmManager(context, database, initEar, settingsRepo, devCrypto)
+      val restartState = mgrRestart.verifyStoredActivation()
+      assertTrue(restartState is DrmGateState.Activated)
+      assertTrue(
+        (restartState as DrmGateState.Activated).tamperReport.summaryMessage.contains("6-Digit Code"),
+      )
+
+      // 4. Complete activation on fresh DB unlocks 1,434 MCQs + verifies brute-force lockout after 5 wrong guesses
+      EntDatabase.resetForTesting()
+      val dbFull = EntDatabase.buildForTesting(context, openHelperFactory = null, inMemory = true)
+      val dsFullFile = File(context.filesDir, "drm_pin_full_${UUID.randomUUID()}.preferences_pb")
+      val repoFull = SettingsRepository(PreferenceDataStoreFactory.create { dsFullFile })
+      val initFull = DatabaseInitializer(context, dbFull, repoFull)
+      val mgrFull = DrmManager(context, dbFull, initFull, repoFull, devCrypto)
+
+      val wrongPin = if (pyPinComplete == "000000") "000001" else "000000"
+      for (attempt in 1..5) {
+        try {
+          mgrFull.activateWithPinCode(wrongPin, EntProductCatalog.COMPLETE, epoch = 1)
+          fail("Wrong PIN must be rejected on attempt $attempt")
+        } catch (err: Exception) {
+          if (attempt == 5) {
+            assertTrue("Expected cooldown message on 5th failed attempt", err.message!!.contains("Cooldown active"))
+          }
+        }
+      }
+      // During cooldown even the real PIN must wait until cooldown lifts
+      try {
+        mgrFull.activateWithPinCode(pyPinComplete, EntProductCatalog.COMPLETE, epoch = 1)
+        fail("Cooldown must block rapid brute-force attempts")
+      } catch (err: Exception) {
+        assertTrue(err.message!!.contains("Cooldown") || err.message!!.contains("Wait"))
+      }
+
+      // After cooldown clears, valid 6-digit code unlocks all 1,434 MCQs & PDFs/Notes/Images
+      repoFull.resetPinFailures()
+      val fullState = mgrFull.activateWithPinCode(
+        pinCode = pyPinComplete,
+        product = EntProductCatalog.COMPLETE,
+        epoch = 1,
+        customerName = "Student Complete",
+        paymentReference = "NP-445511",
+      )
+      assertTrue(fullState is DrmGateState.Activated)
+      assertEquals(1434, dbFull.questionDao().getTotalCount())
+      val (_, pdfBytes) = mgrFull.decryptProtectedAssetBytes("pdf_throat_pool")
+      assertEquals("%PDF", pdfBytes.copyOfRange(0, 4).toString(Charsets.US_ASCII))
+      val (_, imgBytes) = mgrFull.decryptProtectedAssetBytes("img_ear_tympanic")
+      assertTrue(imgBytes.isNotEmpty())
+
+      dbFull.close()
+      dsFullFile.delete()
+    } finally {
       tempVaultDir.deleteRecursively()
     }
   }
