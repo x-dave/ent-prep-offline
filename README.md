@@ -5,12 +5,12 @@ An offline-first Otolaryngology (ENT) study ecosystem built around **1,434 medic
 <div align="center">
 
 <a href="https://github.com/x-dave/ent-prep-offline/releases/latest/download/ent-prep-offline-v2.0.0.apk">
-  <img src="docs/assets/download-apk.svg" alt="Download Android APK v2.0.0 (30.3 MB, Offline DRM)" width="460" />
+  <img src="docs/assets/download-apk.svg" alt="Download Android APK v2.0.0 (30.4 MB, Offline DRM)" width="460" />
 </a>
 
 **[Direct Download: `ent-prep-offline-v2.0.0.apk`](https://github.com/x-dave/ent-prep-offline/releases/latest/download/ent-prep-offline-v2.0.0.apk)** • **[All Releases](https://github.com/x-dave/ent-prep-offline/releases)**
 
-`v2.0.0` • `Android 8.0+ (minSdk 26)` • `30.3 MB (31,808,085 bytes)` • `Zero Network Permissions` • `SHA-256: 279fd88a10d906a55ecbf630f6b9c63f0fdc58d76ac33111ccfe4a11051d866d`
+`v2.0.0` • `Android 8.0+ (minSdk 26)` • `30.4 MB (31,929,003 bytes)` • `Zero Network Permissions` • `SHA-256: dccfe358df7cafeef9f3d483c426cd9f5082430681cea9726a45fe67725e1797`
 
 </div>
 

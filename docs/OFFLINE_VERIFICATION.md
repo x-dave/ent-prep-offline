@@ -6,7 +6,7 @@ This document summarizes all automated and CLI verification checks on **ENT Prep
 
 ## 1. APK Manifest, Asset & Native Library Audit
 
-Inspecting the built debug APK (`app-debug.apk`, `31,808,085` bytes, SHA-256 `279fd88a10d906a55ecbf630f6b9c63f0fdc58d76ac33111ccfe4a11051d866d`):
+Inspecting the built debug APK (`app-debug.apk`, `31,929,003` bytes, SHA-256 `dccfe358df7cafeef9f3d483c426cd9f5082430681cea9726a45fe67725e1797`):
 
 ```bash
 apkanalyzer manifest permissions app/build/outputs/apk/debug/app-debug.apk
