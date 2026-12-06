@@ -12,6 +12,8 @@ import com.entprep.offline.data.local.DatabaseInitResult
 import com.entprep.offline.data.local.DatabaseInitializer
 import com.entprep.offline.data.local.EntDatabase
 import com.entprep.offline.data.local.SettingsRepository
+import com.entprep.offline.drm.DrmGateState
+import com.entprep.offline.drm.DrmManager
 import com.entprep.offline.data.local.entity.BookmarkEntity
 import com.entprep.offline.data.local.entity.DailyPracticeEntity
 import com.entprep.offline.data.local.entity.DatabaseMetadataEntity
@@ -87,7 +89,8 @@ class EntRepository(
   val settingsRepo: SettingsRepository,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
-  private val initializer = DatabaseInitializer(context, database, settingsRepo)
+  val initializer = DatabaseInitializer(context, database, settingsRepo)
+  val drmManager = DrmManager(context, database, initializer, settingsRepo)
   private val backupManager = BackupManager(context, database, settingsRepo)
   private val importer = JsonBankImporter(context, database)
 
@@ -96,8 +99,13 @@ class EntRepository(
 
   val settingsFlow: Flow<AppSettings> = settingsRepo.settingsFlow
 
-  suspend fun initializeDatabase(forceRecheckOnly: Boolean = false): DatabaseInitResult {
-    val result = initializer.ensureInitialized(forceRecheckOnly)
+  suspend fun initializeDatabase(
+    forceRecheckOnly: Boolean = false,
+    expectedSubjects: List<String>? = null,
+  ): DatabaseInitResult {
+    val activeSubjects = expectedSubjects
+      ?: (drmManager.gateState.value as? DrmGateState.Activated)?.license?.purchasedSubjects
+    val result = initializer.ensureInitialized(forceRecheckOnly, activeSubjects)
     _initResult.value = result
     return result
   }

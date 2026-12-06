@@ -34,6 +34,8 @@ data class AppSettings(
   val verifiedNoseCount: Int = 0,
   val verifiedThroatCount: Int = 0,
   val verifiedTotalCount: Int = 0,
+  val highestActivatedEpoch: Int = 0,
+  val licensedCustomerId: String = "",
 )
 
 class SettingsRepository(private val dataStore: DataStore<Preferences>) {
@@ -49,6 +51,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     val VERIFIED_NOSE = intPreferencesKey("verified_nose_count")
     val VERIFIED_THROAT = intPreferencesKey("verified_throat_count")
     val VERIFIED_TOTAL = intPreferencesKey("verified_total_count")
+    val HIGHEST_EPOCH = intPreferencesKey("highest_activated_epoch")
+    val LICENSED_CUST_ID = stringPreferencesKey("licensed_customer_id")
   }
 
   val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
@@ -66,6 +70,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
       verifiedNoseCount = prefs[Keys.VERIFIED_NOSE] ?: 0,
       verifiedThroatCount = prefs[Keys.VERIFIED_THROAT] ?: 0,
       verifiedTotalCount = prefs[Keys.VERIFIED_TOTAL] ?: 0,
+      highestActivatedEpoch = prefs[Keys.HIGHEST_EPOCH] ?: 0,
+      licensedCustomerId = prefs[Keys.LICENSED_CUST_ID] ?: "",
     )
   }
 
@@ -112,6 +118,26 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
       it[Keys.SHUFFLE_OPTIONS] = settings.shuffleOptionsInQuiz
       it[Keys.DEFAULT_EXAM_COUNT] = settings.defaultExamQuestionCount
       it[Keys.DEFAULT_EXAM_MINUTES] = settings.defaultExamDurationMinutes
+    }
+  }
+
+  suspend fun recordActivationEpoch(customerId: String, epoch: Int) {
+    dataStore.edit {
+      it[Keys.LICENSED_CUST_ID] = customerId
+      val prev = it[Keys.HIGHEST_EPOCH] ?: 0
+      if (epoch > prev) {
+        it[Keys.HIGHEST_EPOCH] = epoch
+      }
+    }
+  }
+
+  suspend fun clearDatasetVerification() {
+    dataStore.edit {
+      it[Keys.FIRST_INSTALL_VERIFIED] = false
+      it[Keys.VERIFIED_EAR] = 0
+      it[Keys.VERIFIED_NOSE] = 0
+      it[Keys.VERIFIED_THROAT] = 0
+      it[Keys.VERIFIED_TOTAL] = 0
     }
   }
 }

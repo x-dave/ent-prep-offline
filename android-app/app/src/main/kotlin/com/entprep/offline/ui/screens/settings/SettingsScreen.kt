@@ -1,5 +1,8 @@
 package com.entprep.offline.ui.screens.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,15 +24,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -51,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,9 +66,12 @@ import com.entprep.offline.data.backup.RestoreSummary
 import com.entprep.offline.data.importer.ImportBankSummary
 import com.entprep.offline.data.local.AppSettings
 import com.entprep.offline.data.local.DatabaseInitResult
+import com.entprep.offline.data.local.EntDatabase
 import com.entprep.offline.data.local.ThemeMode
 import com.entprep.offline.data.repository.EntRepository
 import com.entprep.offline.data.repository.StorageDiagnostics
+import com.entprep.offline.drm.DrmGateState
+import com.entprep.offline.drm.DrmPublicKeyConfig
 import com.entprep.offline.ui.components.formatBytes
 import com.entprep.offline.ui.components.formatTimestampShort
 import com.entprep.offline.ui.theme.LocalSemanticColors
@@ -73,10 +84,12 @@ fun SettingsScreen(
   repository: EntRepository,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val semantic = LocalSemanticColors.current
   val settings by repository.settingsFlow.collectAsState(initial = AppSettings())
   val initResult by repository.initResult.collectAsState()
+  val drmGateState by repository.drmManager.gateState.collectAsState()
 
   var diagnostics by remember { mutableStateOf<StorageDiagnostics?>(null) }
   var statusBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) } // isError to msg
@@ -84,6 +97,7 @@ fun SettingsScreen(
   var restoreSummaryDialog by remember { mutableStateOf<RestoreSummary?>(null) }
   var importSummaryDialog by remember { mutableStateOf<ImportBankSummary?>(null) }
   var showJsonSchemaHelp by remember { mutableStateOf(false) }
+  var showDeactivateDialog by remember { mutableStateOf(false) }
 
   fun refreshDiagnostics() {
     scope.launch {
@@ -132,6 +146,37 @@ fun SettingsScreen(
           .onFailure { err ->
             statusBanner = true to "JSON import failed: ${err.message}"
           }
+      }
+    }
+  }
+
+  val replaceLicenseLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    if (uri != null) {
+      scope.launch {
+        runCatching {
+          val txt = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            ?: error("Unable to open selected .entlic file")
+          repository.drmManager.applyReplacementLicense(txt)
+        }.onSuccess {
+          statusBanner = false to "Updated Ed25519 license applied offline."
+        }.onFailure { err ->
+          statusBanner = true to "License update failed: ${err.message}"
+        }
+      }
+    }
+  }
+
+  val exportDeviceRequestLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/json"),
+  ) { uri ->
+    if (uri != null) {
+      scope.launch {
+        val req = repository.drmManager.generateFreshActivationRequest(isReplacement = true)
+        runCatching { repository.drmManager.exportActivationRequestToUri(uri, req) }
+          .onSuccess { statusBanner = false to "Device Activation Request (.json) saved (${req.requestId})." }
+          .onFailure { err -> statusBanner = true to "Export failed: ${err.message}" }
       }
     }
   }
@@ -194,10 +239,106 @@ fun SettingsScreen(
           }
           Spacer(Modifier.height(6.dp))
           Text(
-            text = "• Zero INTERNET / network permissions in app manifest\n• Zero cloud databases, Firebase, Supabase, or telemetry\n• Zero login or account required\n• All 1,434 MCQs, explanations, quizzes, streaks, and notes remain exclusively on this device",
+            text = "• Zero INTERNET / network permissions in app manifest\n• Zero cloud databases, Firebase, Supabase, or telemetry\n• Zero subscriptions or recurring charges\n• ${EntDatabase.ENCRYPTION_ENGINE} + per-customer AES-256-GCM vault",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
           )
+        }
+      }
+    }
+
+    // Offline DRM License & Anti-Tampering Card
+    (drmGateState as? DrmGateState.Activated)?.let { act ->
+      item {
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = "Lifetime License & Device Binding",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+            Text(
+              text = "Licensed To: ${act.license.customerName} (${act.license.customerId})",
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = "License ID: ${act.license.licenseId} • Epoch #${act.license.licenseEpoch} • ${act.license.purchaseType}",
+              style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+              text = "Subjects: ${act.license.purchasedSubjects.joinToString(", ")} • Ref: ${act.license.paymentReference.ifBlank { "Verified" }}",
+              style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+              text = "Bound Device ID: ${act.identity.deviceId} (${if (act.identity.isHardwareBacked) "TEE/StrongBox" else "Keystore"})",
+              style = MaterialTheme.typography.labelSmall,
+              fontFamily = FontFamily.Monospace,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = "Ed25519 PubKey FP: ${DrmPublicKeyConfig.ED25519_PUBLIC_KEY_FINGERPRINT} • APK Cert: ${act.tamperReport.apkSigningCertSha256}",
+              style = MaterialTheme.typography.labelSmall,
+              fontFamily = FontFamily.Monospace,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = "Security Status: ${act.tamperReport.summaryMessage} • FLAG_SECURE active on protected screens.",
+              style = MaterialTheme.typography.bodySmall,
+              color = semantic.correct,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = {
+                  val req = repository.drmManager.generateFreshActivationRequest(isReplacement = true)
+                  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  cm.setPrimaryClip(ClipData.newPlainText("ENT Prep Device Request", req.compactToken))
+                  statusBanner = false to "Copied fresh ENTREQ1 replacement token (${req.requestId})."
+                },
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Copy Request")
+              }
+              OutlinedButton(
+                onClick = {
+                  exportDeviceRequestLauncher.launch("entprep_device_req_${act.identity.deviceId.take(8)}.json")
+                },
+                modifier = Modifier.weight(1f),
+              ) {
+                Text("Save .json Req")
+              }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = { replaceLicenseLauncher.launch(arrayOf("*/*")) },
+                modifier = Modifier.weight(1f),
+              ) {
+                Text("Apply .entlic")
+              }
+              OutlinedButton(
+                onClick = { showDeactivateDialog = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = semantic.wrong),
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Deactivate")
+              }
+            }
+          }
         }
       }
     }
@@ -501,6 +642,8 @@ fun SettingsScreen(
                   statusBanner = when (res) {
                     is DatabaseInitResult.Ready ->
                       false to "Verified: Ear=${res.earCount}, Nose=${res.noseCount}, Throat=${res.throatCount} (Total Bundled=${res.totalBundledCount})."
+                    is DatabaseInitResult.AwaitingActivation ->
+                      true to res.message
                     is DatabaseInitResult.VerificationFailed ->
                       true to res.message
                   }
@@ -634,6 +777,36 @@ fun SettingsScreen(
       confirmButton = {
         Button(onClick = { showJsonSchemaHelp = false }) {
           Text("Close")
+        }
+      },
+    )
+  }
+
+  if (showDeactivateDialog) {
+    AlertDialog(
+      onDismissRequest = { showDeactivateDialog = false },
+      title = { Text("Deactivate & Wipe Local Vault?") },
+      text = {
+        Text(
+          "This permanently deletes the active offline license, sealed Content Encryption Key, encrypted study materials, and local quiz history from this device so you can reset or transfer to another device."
+        )
+      },
+      confirmButton = {
+        Button(
+          colors = ButtonDefaults.buttonColors(containerColor = semantic.wrong),
+          onClick = {
+            showDeactivateDialog = false
+            scope.launch {
+              repository.drmManager.deactivateAndWipeLocalContent()
+            }
+          },
+        ) {
+          Text("Deactivate Device")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeactivateDialog = false }) {
+          Text("Cancel")
         }
       },
     )

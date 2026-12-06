@@ -1,53 +1,46 @@
 # Offline Verification & Testing Guide
 
-This document describes the automated and CLI verification performed on **ENT Prep** (`com.entprep.offline`).
+This document summarizes all automated and CLI verification checks on **ENT Prep** (`com.entprep.offline` `v2.0.0`).
 
 ---
 
-## 1. APK Manifest Permission Audit
+## 1. APK Manifest, Asset & Native Library Audit
 
-Inspecting the built debug APK (`app-debug.apk`) with Android SDK `apkanalyzer`:
+Inspecting the built debug APK (`app-debug.apk`, `31,808,085` bytes, SHA-256 `279fd88a10d906a55ecbf630f6b9c63f0fdc58d76ac33111ccfe4a11051d866d`):
 
 ```bash
-apkanalyzer manifest print app/build/outputs/apk/debug/app-debug.apk
+apkanalyzer manifest permissions app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Observed permissions in merged APK manifest:
-- Only `com.entprep.offline.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
-- **Zero** `android.permission.INTERNET`
-- **Zero** `android.permission.ACCESS_NETWORK_STATE`
-- **Zero** `android.permission.ACCESS_WIFI_STATE`
-
-Bundled assets verified inside the built APK:
-- `assets/databases/ent_mcq_bank.db` (`2,592,768` bytes)
-- `assets/ent_mcqs_verified.json` (`2,112,784` bytes)
+Observed results:
+- **Zero** `android.permission.INTERNET`, `ACCESS_NETWORK_STATE`, or `ACCESS_WIFI_STATE` permissions (only `com.entprep.offline.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`).
+- **Zero** plaintext MCQ JSON/SQLite files under `assets/`.
+- **Zero** private keys (`*.pem` / `*.key`) anywhere inside `android-app/`.
+- **Native SQLCipher binaries** (`libsqlcipher.so`) packaged for `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
 
 ---
 
-## 2. Automated Offline Verification Suite
+## 2. Python Admin Tool Verification (`admin-tool/test_admin_drm.py`)
 
-Implemented in [`OfflineDatabaseVerificationTest.kt`](../android-app/app/src/test/kotlin/com/entprep/offline/OfflineDatabaseVerificationTest.kt) (Robolectric + Room SQLite):
-
-| Test Case | Verified Behavior |
-| --- | --- |
-| `manifestContainsZeroNetworkPermissions` | Asserts `INTERNET`, `ACCESS_NETWORK_STATE`, and `ACCESS_WIFI_STATE` are absent from `PackageManager.GET_PERMISSIONS`. |
-| `firstInstallInitializesAndVerifiesExact1434CountsOnce` | Copies `assets/databases/ent_mcq_bank.db`, verifies `Ear = 437`, `Nose = 382`, `Throat = 615`, `Total = 1,434`, and `6,895` option rows; verifies second launch sets `wasFirstInstallRun = false` and preserves bookmarks/notes. |
-| `browseSearchFiltersAndKeyCorrectionMetadataWorkOffline` | Queries all `1,434` questions, `114` key-corrected items, full-text search (`"cholesteatoma"` in `Ear`), and multi-select metadata (`THROAT-197`, `correct_indices = [4, 5, 6]`). |
-| `practiceTimedExamWrongBankAnalyticsAndStreaksPersistLocally` | Runs Practice quiz grading, verifies wrong-bank persistence, executes a Timed Exam confirming `isCorrect == null` before submission, grades on submission, and checks `OverallStatsRow` and `StreakSummary`. |
-| `localBackupRestoreAndJsonBankImportPersistInRoom` | Imports a local JSON bank adding a new subject (`Pediatric ENT`) and 2 custom MCQs (`totalAllCount = 1,436`, duplicate `EAR-001` skipped), exports backup JSON, clears user state, and restores everything cleanly. |
-| `jsonAssetFallbackInitializesEmptyRoomDatabase` | Starts from an empty in-memory Room DB and verifies `DatabaseInitializer` falls back to `assets/ent_mcqs_verified.json` and confirms `437 / 382 / 615 / 1,434`. |
+`python test_admin_drm.py` (`2/2` tests passed):
+- `test_full_purchase_activation_encryption_and_device_replacement`: verifies unique customer CEKs, payment verification gating, Ed25519 signing/tamper rejection, RSA-OAEP wrapping, AES-256-GCM decryption & SHA-256 verification across all 5 content types (`mcqs`, `pdfs`, `notes`, `past_papers`, `images`), and Device 1 -> Device 2 replacement with CEK rotation.
+- `test_activation_requests_inbox_approve_reject_and_qr_export`: verifies request import, payment gating, approval + `.entlic` / License QR PNG / `.entbundle` generation, and request rejection workflow.
 
 ---
 
-## 3. Reproducing Build & Tests Completely Offline
+## 3. Android Offline Verification Suites (`:app:testDebugUnitTest`)
 
-After Gradle caches dependencies once:
+### [`DrmOfflineSecurityTest.kt`](../android-app/app/src/test/kotlin/com/entprep/offline/DrmOfflineSecurityTest.kt) (`3/3` passed)
+- `manualQrAndJsonRequestApprovalRejectAndAirplaneModeActivation`: student Keystore request -> ZXing QR round-trip -> Python Admin Inbox import (JSON + QR) -> payment verification -> Approve & Reject -> Android decodes Admin License QR PNG -> verifies Ed25519 signature -> unlocks `1,434` MCQs offline.
+- `crossPlatformOfflineActivationDecryptionTamperAndDeviceTransfer`: end-to-end activation, AES-256-GCM decryption of PDF/PNG/Note/Past Paper, tamper rejection, partial entitlement isolation (`Ear`-only blocks `Nose` PDF), and Device 1 -> Device 2 transfer + rollback blocking.
+- `noPrivateKeyPresentInAndroidAppSourceOrAssets`: verifies zero private keys in `android-app/`.
 
-```bash
-cd android-app
-./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --no-configuration-cache --offline --rerun-tasks
-```
+### [`OfflineDatabaseVerificationTest.kt`](../android-app/app/src/test/kotlin/com/entprep/offline/OfflineDatabaseVerificationTest.kt) (`6/6` passed)
+- `manifestContainsZeroNetworkPermissionsAndNoPlaintextBundledAssets`
+- `firstInstallInitializesAndVerifiesExact1434CountsOnce`
+- `browseSearchFiltersAndKeyCorrectionMetadataWorkOffline`
+- `practiceTimedExamWrongBankAnalyticsAndStreaksPersistLocally`
+- `localBackupRestoreAndJsonBankImportPersistInRoom`
+- `unactivatedDatabaseRemainsLockedUntilLicensed`
 
-Last verified run:
-- `6 tests, 0 skipped, 0 failures, 0 errors` (`TEST-com.entprep.offline.OfflineDatabaseVerificationTest.xml`)
-- Full APK build (`assembleDebug`): `BUILD SUCCESSFUL`
+> **Test Environment Note**: Robolectric JVM unit tests execute with `EntDatabase.buildForTesting(...)` and `JvmKeystoreTestDouble` because native ARM/x86 Android `libsqlcipher.so` and hardware `AndroidKeyStore` cannot run on a Windows JVM. Install `ent-prep-offline-v2.0.0.apk` on Android 8.0+ in Airplane Mode for hardware testing.

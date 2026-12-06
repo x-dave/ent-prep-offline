@@ -12,8 +12,8 @@ android {
     applicationId = "com.entprep.offline"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = 2
+    versionName = "2.0.0"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -43,6 +43,7 @@ android {
   packaging {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
+      excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     }
   }
 }
@@ -82,10 +83,15 @@ dependencies {
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-  // Local Room SQLite Database
+  // Local Room SQLite Database + SQLCipher encryption
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.room.ktx)
+  implementation(libs.sqlcipher.android)
   ksp(libs.androidx.room.compiler)
+
+  // Offline Ed25519 signature verification (API 26+ compatible) & QR code codec
+  implementation(libs.bouncycastle.bcprov)
+  implementation(libs.zxing.core)
 
   // Local DataStore & JSON Serialization (offline backup & import)
   implementation(libs.androidx.datastore.preferences)

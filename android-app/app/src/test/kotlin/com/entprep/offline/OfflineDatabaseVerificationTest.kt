@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.entprep.offline.data.local.DatabaseInitResult
 import com.entprep.offline.data.local.EntDatabase
@@ -21,7 +20,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -41,11 +39,29 @@ class OfflineDatabaseVerificationTest {
   private lateinit var settingsRepo: SettingsRepository
   private lateinit var repository: EntRepository
 
+  private fun loadRepoDatasetJson(): String {
+    val cwd = File(System.getProperty("user.dir") ?: ".")
+    val candidates = listOf(
+      File(cwd, "../dataset/ent_mcqs_verified.json"),
+      File(cwd, "../../dataset/ent_mcqs_verified.json"),
+      File(cwd, "dataset/ent_mcqs_verified.json"),
+    )
+    return candidates.first { it.exists() }.readText(Charsets.UTF_8)
+  }
+
+  private suspend fun seedLicensedDataset() {
+    repository.initializer.importDecryptedMcqsIntoSqlCipher(
+      rawJson = loadRepoDatasetJson(),
+      entitledSubjects = listOf("Ear", "Nose", "Throat"),
+    )
+    repository.initializeDatabase()
+  }
+
   @Before
   fun setup() {
     EntDatabase.resetForTesting()
     context = ApplicationProvider.getApplicationContext()
-    database = EntDatabase.getInstance(context)
+    database = EntDatabase.buildForTesting(context, openHelperFactory = null, inMemory = true)
     dataStoreFile = File(context.filesDir, "test_settings_${UUID.randomUUID()}.preferences_pb")
     dataStore = PreferenceDataStoreFactory.create(produceFile = { dataStoreFile })
     settingsRepo = SettingsRepository(dataStore)
@@ -59,7 +75,7 @@ class OfflineDatabaseVerificationTest {
   }
 
   @Test
-  fun manifestContainsZeroNetworkPermissions() {
+  fun manifestContainsZeroNetworkPermissionsAndNoPlaintextBundledAssets() {
     @Suppress("DEPRECATION")
     val pkgInfo = context.packageManager.getPackageInfo(
       context.packageName,
@@ -69,11 +85,20 @@ class OfflineDatabaseVerificationTest {
     assertFalse("INTERNET must not be present", "android.permission.INTERNET" in requested)
     assertFalse("ACCESS_NETWORK_STATE must not be present", "android.permission.ACCESS_NETWORK_STATE" in requested)
     assertFalse("ACCESS_WIFI_STATE must not be present", "android.permission.ACCESS_WIFI_STATE" in requested)
+
+    // Ensure plaintext bundled MCQ files were stripped from APK assets/
+    val rootAssets = context.assets.list("")?.toSet() ?: emptySet()
+    assertFalse("ent_mcqs_verified.json must not exist plaintext in APK assets", "ent_mcqs_verified.json" in rootAssets)
+    val dbAssets = context.assets.list("databases")?.toSet() ?: emptySet()
+    assertFalse("Plaintext ent_mcq_bank.db must not exist in APK assets", "ent_mcq_bank.db" in dbAssets)
   }
 
   @Test
   fun firstInstallInitializesAndVerifiesExact1434CountsOnce(): Unit = runBlocking {
-    val firstInit = repository.initializeDatabase()
+    val firstInit = repository.initializer.importDecryptedMcqsIntoSqlCipher(
+      rawJson = loadRepoDatasetJson(),
+      entitledSubjects = listOf("Ear", "Nose", "Throat"),
+    )
     assertTrue("Expected DatabaseInitResult.Ready, got $firstInit", firstInit is DatabaseInitResult.Ready)
     val ready = firstInit as DatabaseInitResult.Ready
     assertEquals(437, ready.earCount)
@@ -107,7 +132,7 @@ class OfflineDatabaseVerificationTest {
 
   @Test
   fun browseSearchFiltersAndKeyCorrectionMetadataWorkOffline(): Unit = runBlocking {
-    repository.initializeDatabase()
+    seedLicensedDataset()
 
     val allRows = repository.observeFilteredQuestions(
       subject = "ALL",
@@ -155,7 +180,7 @@ class OfflineDatabaseVerificationTest {
 
   @Test
   fun practiceTimedExamWrongBankAnalyticsAndStreaksPersistLocally(): Unit = runBlocking {
-    repository.initializeDatabase()
+    seedLicensedDataset()
 
     // 1) Practice Quiz with 5 Ear MCQs: answer Q0 wrong, answer remaining 4 right
     val practiceId = repository.startQuizSession(
@@ -251,7 +276,7 @@ class OfflineDatabaseVerificationTest {
 
   @Test
   fun localBackupRestoreAndJsonBankImportPersistInRoom(): Unit = runBlocking {
-    repository.initializeDatabase()
+    seedLicensedDataset()
 
     // Create user progress & settings
     repository.updateThemeMode(ThemeMode.DARK)
@@ -338,27 +363,9 @@ class OfflineDatabaseVerificationTest {
   }
 
   @Test
-  fun jsonAssetFallbackInitializesEmptyRoomDatabase(): Unit = runBlocking {
-    val memDb = Room.inMemoryDatabaseBuilder(context, EntDatabase::class.java)
-      .allowMainThreadQueries()
-      .build()
-    try {
-      val memStoreFile = File(context.filesDir, "mem_settings_${UUID.randomUUID()}.preferences_pb")
-      val memStore = PreferenceDataStoreFactory.create(produceFile = { memStoreFile })
-      val memRepo = EntRepository(context, memDb, SettingsRepository(memStore))
-
-      assertEquals(0, memDb.questionDao().getTotalCount())
-      val init = memRepo.initializeDatabase()
-      assertTrue(init is DatabaseInitResult.Ready)
-      val ready = init as DatabaseInitResult.Ready
-      assertEquals(437, ready.earCount)
-      assertEquals(382, ready.noseCount)
-      assertEquals(615, ready.throatCount)
-      assertEquals(1434, ready.totalBundledCount)
-      assertNull(memRepo.getQuestionWithState("NON_EXISTENT_ID"))
-      memStoreFile.delete()
-    } finally {
-      memDb.close()
-    }
+  fun unactivatedDatabaseRemainsLockedUntilLicensed(): Unit = runBlocking {
+    val init = repository.initializeDatabase()
+    assertTrue("Expected AwaitingActivation before DRM activation, got $init", init is DatabaseInitResult.AwaitingActivation)
+    assertEquals(0, database.questionDao().getTotalCount())
   }
 }

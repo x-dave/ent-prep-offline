@@ -20,9 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -49,6 +51,7 @@ import com.entprep.offline.data.local.model.OverallStatsRow
 import com.entprep.offline.data.local.model.SubjectSummaryRow
 import com.entprep.offline.data.repository.EntRepository
 import com.entprep.offline.data.repository.StreakSummary
+import com.entprep.offline.drm.DrmGateState
 import com.entprep.offline.ui.components.SubjectBadge
 import com.entprep.offline.ui.theme.LocalSemanticColors
 import com.entprep.offline.ui.theme.subjectAccentColor
@@ -61,9 +64,11 @@ fun HomeScreen(
   onResumeSession: (String) -> Unit,
   onOpenBookmarks: () -> Unit,
   onOpenIncorrectBank: () -> Unit,
+  onOpenVault: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val initResult by repository.initResult.collectAsStateWithLifecycle()
+  val drmGateState by repository.drmManager.gateState.collectAsStateWithLifecycle()
   val subjects by repository.observeSubjectsWithStats().collectAsStateWithLifecycle(initialValue = emptyList())
   val overall by repository.observeOverallStats().collectAsStateWithLifecycle(
     initialValue = OverallStatsRow(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0f, 0f)
@@ -118,6 +123,13 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.error,
               )
             }
+            is DatabaseInitResult.AwaitingActivation -> {
+              Text(
+                text = res.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+            }
             null -> {
               Text(
                 text = "Initializing local Room SQLite database...",
@@ -158,7 +170,61 @@ fun HomeScreen(
       }
     }
 
-    // 2. Resume Incomplete Session Banner (if any)
+    // 2. Protected Study Vault Card (PDFs, Notes, Past Papers & Reference Diagrams)
+    item {
+      val activated = drmGateState as? DrmGateState.Activated
+      val protectedAssetCount = activated?.manifest?.assets?.count { it.assetType != "mcqs" } ?: 0
+      Card(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable(onClick = onOpenVault),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Security,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                  .padding(10.dp)
+                  .size(24.dp),
+              )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+              Text(
+                text = "Protected Study Vault",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = "$protectedAssetCount AES-256-GCM encrypted PDFs, Notes, Past Papers & Diagrams",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+              )
+            }
+          }
+          FilledTonalButton(onClick = onOpenVault) {
+            Text("Open")
+          }
+        }
+      }
+    }
+
+    // 3. Resume Incomplete Session Banner (if any)
     if (incompleteSessions.isNotEmpty()) {
       item {
         ResumeSessionCard(

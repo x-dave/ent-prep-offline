@@ -1,0 +1,121 @@
+[
+  {
+    "note_id": "NOTE-EAR-01",
+    "subject": "Ear",
+    "chapter": "Facial Nerve & Otalgia",
+    "title": "Facial Nerve Anatomy & Topodiagnostic Localization",
+    "summary": "Intratemporal segments, branch order, Schirmer tear test, stapedial reflex, and chorda tympani taste localization.",
+    "sections": [
+      {
+        "heading": "Intratemporal Segments",
+        "body": "1. Meatal segment (within IAC) -> 2. Labyrinthine segment (narrowest bony canal ~0.68 mm; most vulnerable to ischemic compression, terminates at geniculate ganglion) -> 3. Tympanic / horizontal segment (runs superior to oval window) -> 4. Mastoid / vertical segment (longest intratemporal segment, exits via stylomastoid foramen)."
+      },
+      {
+        "heading": "Topodiagnostic Localization",
+        "body": "• Proximal to geniculate ganglion: decreased lacrimation (Schirmer test < 5 mm in 5 min via greater superficial petrosal nerve) + absent stapedial reflex + loss of anterior 2/3 tongue taste + LMN facial paralysis.\n• Between geniculate ganglion and nerve to stapedius: normal lacrimation, absent stapedial reflex (hyperacusis), altered taste.\n• Between nerve to stapedius and chorda tympani: normal lacrimation & reflex, loss of taste + decreased submandibular salivation.\n• Distal to stylomastoid foramen (e.g. Bell's palsy extratemporal): pure motor LMN palsy sparing lacrimation, stapedial reflex, and taste."
+      },
+      {
+        "heading": "Temporal Bone Fractures",
+        "body": "• Longitudinal fracture (~80%): parallel to petrous ridge, conductive hearing loss, TM perforation/hemotympanum, delayed incomplete facial palsy (~15-20%).\n• Transverse fracture (~20%): perpendicular to petrous ridge, profound SNHL & severe vertigo (otic capsule), immediate complete facial palsy (~50%)."
+      }
+    ]
+  },
+  {
+    "note_id": "NOTE-EAR-02",
+    "subject": "Ear",
+    "chapter": "Inner Ear, Vestibular & Audiology",
+    "title": "Tuning Fork Tests, Audiometry & Otosclerosis",
+    "summary": "Rinne, Weber, Schwabach interpretation, false-negative Rinne, Carhart's notch, and Noise-Induced Hearing Loss.",
+    "sections": [
+      {
+        "heading": "Tuning Fork Essentials (512 Hz Standard)",
+        "body": "• Rinne Test: Air conduction > Bone conduction (Positive) is normal or SNHL. BC > AC (Negative) indicates conductive hearing loss > 15-20 dB. Beware false-negative Rinne in profound unilateral SNHL (transcranial bone transmission to healthy cochlea; Weber lateralizes to healthy ear).\n• Weber Test: Lateralizes to the WORSE ear in conductive loss, and to the BETTER ear in sensorineural loss.\n• Bing Test: Occlusion of EAC improves BC in normal/SNHL ears (Positive Bing), absent in conductive fixation (Negative Bing — otosclerosis)."
+      },
+      {
+        "heading": "Otosclerosis & Noise Dip",
+        "body": "• Otosclerosis classically presents in females 20-30 years old (worsening in pregnancy) with progressive bilateral conductive hearing loss, paracusis Willisii, Schwartze sign (pinkish promontory glow), and Carhart's notch at 2000 Hz on bone conduction.\n• Noise-Induced Hearing Loss (NIHL) produces a classic acoustic dip centered around 4000 Hz (4000-6000 Hz) with recovery at 8000 Hz."
+      }
+    ]
+  },
+  {
+    "note_id": "NOTE-EAR-03",
+    "subject": "Ear",
+    "chapter": "Chronic Otitis Media & Complications",
+    "title": "Tubotympanic vs Atticoantral CSOM & Complications",
+    "summary": "Safe vs unsafe CSOM differentiation, cholesteatoma bone erosion, lateral sinus thrombosis, Bezold abscess, and Gradenigo triad.",
+    "sections": [
+      {
+        "heading": "Safe vs Unsafe CSOM",
+        "body": "• Tubotympanic (Safe/Mucosal): Central pars tensa perforation, profuse mucoid/mucopurulent odorless discharge, rare intracranial complications.\n• Atticoantral (Unsafe/Squamosal): Attic (pars flaccida) or posterosuperior marginal perforation, scanty foul-smelling discharge, cholesteatoma pearls, granulation tissue, and osteitis of long process of incus (most commonly eroded ossicle)."
+      },
+      {
+        "heading": "High-Yield Named Complications",
+        "body": "• Lateral Semicircular Canal Fistula (~90% of labyrinthine fistulae): positive fistula test (vertigo & nystagmus on tragal pressure).\n• Lateral Sinus Thrombophlebitis: spiking picket-fence fever, Griesinger sign (postauricular edema over mastoid emissary vein), positive Tobey-Ayer / Crowe-Beck tests.\n• Bezold Abscess: pus tracks from mastoid tip into sternocleidomastoid fascial sheath.\n• Citelli Abscess: tracks along posterior belly of digastric.\n• Gradenigo Triad (Petrous Apicitis): retro-orbital deep pain (CN V), lateral rectus palsy (CN VI), persistent otorrhea."
+      }
+    ]
+  },
+  {
+    "note_id": "NOTE-NOSE-01",
+    "subject": "Nose",
+    "chapter": "Epistaxis, Trauma & CSF Rhinorrhea",
+    "title": "Epistaxis Anatomy, Little's Area & Escalation Protocol",
+    "summary": "Kiesselbach's plexus arteries, Woodruff's posterior plexus, packing order, and arterial ligation hierarchy.",
+    "sections": [
+      {
+        "heading": "Vascular Supply & Sites",
+        "body": "• Kiesselbach's Plexus (Little's Area — anteroinferior septum, most common epistaxis site): 4 vessels converge — (1) Anterior ethmoidal artery (ICA branch), (2) Sphenopalatine artery (ECA/maxillary branch), (3) Greater palatine artery, (4) Septal branch of superior labial artery.\n• Woodruff's Plexus: posterior venous plexus beneath inferior meatus/sphenopalatine region causing posterior epistaxis in hypertensive elderly patients."
+      },
+      {
+        "heading": "Management Ladder",
+        "body": "1. Pinch soft ala of nose (Trotter method) + lean forward + cold compress.\n2. Identify bleeding point -> chemical cautery (silver nitrate / TCA) or bipolar electrocautery.\n3. Anterior nasal packing (Merocel or ribbon gauze lubricated with antibiotic ointment, 48 hours).\n4. Posterior nasal packing / Foley catheter balloon + prophylactic antibiotics (prevent toxic shock syndrome).\n5. Endoscopic Sphenopalatine Artery Ligation (ESPAL) -> Maxillary -> External Carotid -> Ethmoidal artery ligation."
+      }
+    ]
+  },
+  {
+    "note_id": "NOTE-NOSE-02",
+    "subject": "Nose",
+    "chapter": "Nasal Polyps & Sinonasal Tumors",
+    "title": "Antrochoanal vs Ethmoidal Polyps, JNA & Inverted Papilloma",
+    "summary": "Clinical comparison, Samter triad, Holman-Miller sign, and Ringertz tumor recurrence.",
+    "sections": [
+      {
+        "heading": "Polyps Comparison",
+        "body": "• Antrochoanal Polyp: usually unilateral, single, originates in maxillary antrum, younger patients/children, dumbbell shape emerging posteriorly into choana, minimal eosinophilia; investigation of choice is Coronal CT PNS.\n• Ethmoidal Polyps: bilateral, multiple, grape-like pale insensate masses probing free all around, adults with allergy/Samter triad (aspirin sensitivity + asthma + nasal polyps), cystic fibrosis in children."
+      },
+      {
+        "heading": "Juvenile Nasopharyngeal Angiofibroma (JNA) vs Inverted Papilloma",
+        "body": "• JNA: adolescent males (10-20 yrs), profuse spontaneous epistaxis + nasal obstruction, reddish-blue nasopharyngeal mass from sphenopalatine foramen; Holman-Miller sign (anterior bowing of posterior maxillary wall on CT); biopsy CONTRAINDICATED; preoperative angiography + embolization then surgical excision.\n• Inverted Papilloma (Transitional Cell / Ringertz Tumor): older men (50-60 yrs), unilateral nasal mass invading maxillary antrum, local bone remodeling, high recurrence unless medial maxillectomy done, ~5-15% malignant transformation to SCC."
+      }
+    ]
+  },
+  {
+    "note_id": "NOTE-THROAT-01",
+    "subject": "Throat",
+    "chapter": "Larynx, Voice & Airway Management",
+    "title": "Stridor, Epiglottitis vs Croup & Vocal Cord Paralysis",
+    "summary": "Acute pediatric airway emergencies, Semon's law, Wagner-Grossman theory, and emergency airway hierarchy.",
+    "sections": [
+      {
+        "heading": "Acute Epiglottitis vs Acute Laryngotracheobronchitis (Croup)",
+        "body": "• Epiglottitis (Haemophilus influenzae type b): rapid toxic onset, high fever, tripod posture, drooling, dysphagia, muffled hot-potato voice, Thumb Sign on lateral neck X-ray; DO NOT examine pharynx with tongue depressor — secure airway in OR + IV ceftriaxone.\n• Croup (Parainfluenza virus): gradual viral prodrome, barking seal-like cough, inspiratory stridor, Steeple Sign on AP neck X-ray; humidified O2, nebulized racemic epinephrine, dexamethasone."
+      },
+      {
+        "heading": "Vocal Cord Nerves & Palsies",
+        "body": "• Only abductor of vocal cords: Posterior Cricoarytenoid muscle (supplied by Recurrent Laryngeal Nerve).\n• Only tensor innervated externally by Superior Laryngeal Nerve (external branch): Cricothyroid muscle (damage causes weak, breathy/low-pitch voice, inability to sing high notes).\n• Bilateral RLN paralysis: cords lie in median/paramedian position -> severe inspiratory stridor requiring urgent airway/tracheostomy + later cordotomy."
+      }
+    ]
+  },
+  {
+    "note_id": "NOTE-THROAT-02",
+    "subject": "Throat",
+    "chapter": "Pharynx, Tonsils & Adenoids",
+    "title": "Deep Neck Space Infections & Peritonsillar Abscess",
+    "summary": "Quinsy drainage landmark, parapharyngeal carotid sheath danger, retropharyngeal lymph nodes of Gillette, and Ludwig's angina.",
+    "sections": [
+      {
+        "heading": "Quinsy & Neck Spaces",
+        "body": "• Peritonsillar Abscess (Quinsy): unilateral severe odynophagia, trismus, hot-potato voice, uvula pushed to opposite side. I&D at point of maximal bulge just lateral to intersection of vertical line along anterior pillar and horizontal line across base of uvula.\n• Retropharyngeal Abscess (Acute): children < 4 yrs (suppuration of nodes of Gillette), neck stiffness, widening of prevertebral space on lateral X-ray; Chronic in adults -> caries spine / Pott's disease.\n• Ludwig's Angina: bilateral rapidly spreading cellulitis of submandibular + sublingual spaces from mandibular molar infection; woody floor of mouth pushing tongue superiorly/posteriorly -> airway compromise is leading cause of death."
+      }
+    ]
+  }
+]

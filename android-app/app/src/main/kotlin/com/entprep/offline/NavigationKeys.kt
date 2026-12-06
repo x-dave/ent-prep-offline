@@ -32,3 +32,12 @@ data class SessionReviewDest(
 @Serializable data object BookmarksDest : NavKey
 
 @Serializable data object IncorrectBankDest : NavKey
+
+@Serializable data object VaultHubDest : NavKey
+
+@Serializable
+data class VaultAssetDest(
+  val assetId: String,
+  val assetType: String,
+  val title: String,
+) : NavKey

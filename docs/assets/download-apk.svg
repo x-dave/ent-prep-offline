@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="460" height="92" viewBox="0 0 460 92" role="img" aria-label="Download ENT Prep Android APK v1.0.0 (20.9 MB, 100% Offline)">
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="92" viewBox="0 0 460 92" role="img" aria-label="Download ENT Prep Android APK v2.0.0 (30.3 MB, Offline DRM)">
   <defs>
     <linearGradient id="btnBg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0B7A66"/>
@@ -11,29 +11,21 @@
     </linearGradient>
   </defs>
 
-  <!-- Outer Shadow Layer -->
   <rect x="3" y="6" width="454" height="82" rx="20" fill="#05382E" fill-opacity="0.35"/>
-
-  <!-- Primary Button Surface -->
   <rect x="3" y="3" width="454" height="82" rx="20" fill="url(#btnBg)" stroke="#075B4B" stroke-width="2"/>
   <rect x="4" y="4" width="452" height="40" rx="19" fill="url(#btnHighlight)"/>
 
-  <!-- Left Download Icon Box -->
   <rect x="18" y="18" width="52" height="52" rx="14" fill="#FFFFFF" fill-opacity="0.18"/>
-  <!-- Downward Arrow + Tray Icon -->
   <path d="M44 27v19m0 0l-7-7m7 7l7-7M33 54h22" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 
-  <!-- Main CTA Label -->
   <text x="86" y="41" fill="#FFFFFF" font-family="Segoe UI, Roboto, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0.2">
     Download Android APK
   </text>
 
-  <!-- Sub-label -->
   <text x="86" y="62" fill="#DCFFF7" font-family="Segoe UI, Roboto, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="13" font-weight="500">
-    v1.0.0  •  20.9 MB  •  1,434 MCQs  •  100% Offline
+    v2.0.0  •  30.3 MB  •  SQLCipher + Ed25519 DRM  •  Offline
   </text>
 
-  <!-- Right APK Badge -->
   <rect x="386" y="29" width="52" height="30" rx="10" fill="#FFFFFF" fill-opacity="0.20" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1"/>
   <text x="412" y="49" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="0.8">
     APK

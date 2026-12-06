@@ -65,6 +65,7 @@ import com.entprep.offline.ui.components.ClinicalExplanationCard
 import com.entprep.offline.ui.components.McqOptionCard
 import com.entprep.offline.ui.components.OptionVisualState
 import com.entprep.offline.ui.components.PillTag
+import com.entprep.offline.ui.components.SecureScreenEffect
 import com.entprep.offline.ui.components.SubjectBadge
 import com.entprep.offline.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.launch
@@ -80,6 +81,7 @@ fun QuestionDetailScreen(
   onNavigateToQuestion: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  SecureScreenEffect(enabled = true)
   val scope = rememberCoroutineScope()
   val semantic = LocalSemanticColors.current
 

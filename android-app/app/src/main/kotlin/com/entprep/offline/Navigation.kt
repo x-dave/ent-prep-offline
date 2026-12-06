@@ -35,6 +35,8 @@ import com.entprep.offline.ui.screens.quiz.SessionReviewScreen
 import com.entprep.offline.ui.screens.review.BookmarksScreen
 import com.entprep.offline.ui.screens.review.IncorrectBankScreen
 import com.entprep.offline.ui.screens.settings.SettingsScreen
+import com.entprep.offline.ui.screens.vault.ProtectedAssetViewerScreen
+import com.entprep.offline.ui.screens.vault.StudyVaultHubScreen
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
   HOME("Home", Icons.Filled.Home),
@@ -88,6 +90,9 @@ fun MainNavigation(repository: EntRepository) {
                 },
                 onOpenIncorrectBank = {
                   backStack.add(IncorrectBankDest)
+                },
+                onOpenVault = {
+                  backStack.add(VaultHubDest)
                 },
               )
 
@@ -205,6 +210,30 @@ fun MainNavigation(repository: EntRepository) {
             backStack.add(QuestionDetailDest(questionId, subject, "ALL"))
           },
           onStartIncorrectQuiz = { sessionId ->
+            backStack.removeLastOrNull()
+            backStack.add(ActiveQuizDest(sessionId))
+          },
+        )
+      }
+
+      entry<VaultHubDest> {
+        StudyVaultHubScreen(
+          drmManager = repository.drmManager,
+          onBack = { backStack.removeLastOrNull() },
+          onOpenAsset = { assetId, assetType, title ->
+            backStack.add(VaultAssetDest(assetId, assetType, title))
+          },
+        )
+      }
+
+      entry<VaultAssetDest> { dest ->
+        ProtectedAssetViewerScreen(
+          repository = repository,
+          assetId = dest.assetId,
+          assetType = dest.assetType,
+          title = dest.title,
+          onBack = { backStack.removeLastOrNull() },
+          onLaunchQuizSession = { sessionId ->
             backStack.removeLastOrNull()
             backStack.add(ActiveQuizDest(sessionId))
           },

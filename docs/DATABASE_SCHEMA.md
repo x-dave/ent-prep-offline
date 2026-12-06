@@ -1,6 +1,6 @@
-# Local Room SQLite Schema (`EntDatabase` v1)
+# Local Room + SQLCipher Schema (`EntDatabase` v1)
 
-- **Database file**: `ent_mcq_bank.db` (pre-populated asset in `android-app/app/src/main/assets/databases/ent_mcq_bank.db`)
+- **Database file**: `ent_mcq_bank.db` encrypted at rest with **SQLCipher (`net.zetetic:sqlcipher-android:4.21.0`)** using an Android Keystore AES-256-GCM sealed 32-byte key (`filesDir/drm/sealed_db_key.json`)
 - **Room Schema JSON**: `android-app/app/schemas/com.entprep.offline.data.local.EntDatabase/1.json`
 - **Room Identity Hash**: `f3a7c6928e816544441aaf3c05726bf9`
 - **Foreign Keys**: Enforced (`PRAGMA foreign_keys = ON;`)

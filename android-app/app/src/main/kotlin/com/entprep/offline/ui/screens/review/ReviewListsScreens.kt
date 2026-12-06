@@ -58,6 +58,7 @@ import com.entprep.offline.data.repository.QuizMode
 import com.entprep.offline.ui.components.BookmarkToggleButton
 import com.entprep.offline.ui.components.EmptyStateBox
 import com.entprep.offline.ui.components.PillTag
+import com.entprep.offline.ui.components.SecureScreenEffect
 import com.entprep.offline.ui.components.SubjectBadge
 import com.entprep.offline.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.launch
@@ -71,6 +72,7 @@ fun BookmarksScreen(
   onStartBookmarkQuiz: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  SecureScreenEffect(enabled = true)
   val scope = rememberCoroutineScope()
   val semantic = LocalSemanticColors.current
   val bookmarks by repository.observeBookmarkedQuestions().collectAsState(initial = emptyList())
@@ -262,6 +264,7 @@ fun IncorrectBankScreen(
   onStartIncorrectQuiz: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  SecureScreenEffect(enabled = true)
   val scope = rememberCoroutineScope()
   val semantic = LocalSemanticColors.current
   var includeResolved by remember { mutableStateOf(false) }

@@ -420,6 +420,12 @@ interface BackupRestoreDao {
   @Query("DELETE FROM subjects WHERE is_bundled = 0")
   suspend fun clearCustomSubjects()
 
+  @Query("DELETE FROM subjects")
+  suspend fun clearAllSubjects()
+
+  @Query("DELETE FROM database_metadata")
+  suspend fun clearAllMetadata()
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertSubjects(subjects: List<SubjectEntity>)
 

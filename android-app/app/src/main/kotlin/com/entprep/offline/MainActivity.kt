@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.entprep.offline.data.local.AppSettings
 import com.entprep.offline.data.local.DatabaseInitResult
+import com.entprep.offline.drm.DrmGateState
+import com.entprep.offline.ui.screens.drm.ActivationScreen
 import com.entprep.offline.ui.theme.ENTPrepTheme
 import kotlinx.coroutines.launch
 
@@ -37,11 +40,15 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     setContent {
       val settings by repository.settingsFlow.collectAsState(initial = AppSettings())
+      val gateState by repository.drmManager.gateState.collectAsState()
       val initResult by repository.initResult.collectAsState()
       val scope = rememberCoroutineScope()
 
       LaunchedEffect(Unit) {
-        repository.initializeDatabase()
+        val drmState = repository.drmManager.verifyStoredActivation()
+        if (drmState is DrmGateState.Activated) {
+          repository.initializeDatabase(expectedSubjects = drmState.license.purchasedSubjects)
+        }
       }
 
       ENTPrepTheme(themeMode = settings.themeMode) {
@@ -49,15 +56,34 @@ class MainActivity : ComponentActivity() {
           modifier = Modifier.fillMaxSize(),
           color = MaterialTheme.colorScheme.background,
         ) {
-          when (val state = initResult) {
-            null -> InitializingSplash()
-            is DatabaseInitResult.VerificationFailed -> VerificationErrorScreen(
-              message = state.message,
-              onRetry = {
-                scope.launch { repository.initializeDatabase(forceRecheckOnly = true) }
+          when (val g = gateState) {
+            DrmGateState.Loading -> InitializingSplash()
+            is DrmGateState.Locked -> ActivationScreen(
+              drmManager = repository.drmManager,
+              lockedState = g,
+              onActivated = {
+                val active = repository.drmManager.gateState.value as? DrmGateState.Activated
+                repository.initializeDatabase(expectedSubjects = active?.license?.purchasedSubjects)
               },
+              modifier = Modifier.safeDrawingPadding(),
             )
-            is DatabaseInitResult.Ready -> MainNavigation(repository = repository)
+            is DrmGateState.Activated -> {
+              when (val dbState = initResult) {
+                null, is DatabaseInitResult.AwaitingActivation -> InitializingSplash()
+                is DatabaseInitResult.VerificationFailed -> VerificationErrorScreen(
+                  message = dbState.message,
+                  onRetry = {
+                    scope.launch {
+                      repository.initializeDatabase(
+                        forceRecheckOnly = true,
+                        expectedSubjects = g.license.purchasedSubjects,
+                      )
+                    }
+                  },
+                )
+                is DatabaseInitResult.Ready -> MainNavigation(repository = repository)
+              }
+            }
           }
         }
       }
@@ -77,13 +103,13 @@ private fun InitializingSplash() {
     CircularProgressIndicator()
     Spacer(Modifier.height(16.dp))
     Text(
-      text = "Initializing Local ENT Database...",
+      text = "Verifying Offline DRM & SQLCipher Vault...",
       style = MaterialTheme.typography.titleMedium,
       fontWeight = FontWeight.SemiBold,
     )
     Spacer(Modifier.height(6.dp))
     Text(
-      text = "Verifying 1,434 offline MCQs (Ear 437 • Nose 382 • Throat 615)",
+      text = "Checking Ed25519 license signature & Keystore binding",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -103,7 +129,7 @@ private fun VerificationErrorScreen(
     verticalArrangement = Arrangement.Center,
   ) {
     Text(
-      text = "Local Database Verification Failed",
+      text = "Encrypted Database Verification Failed",
       style = MaterialTheme.typography.titleLarge,
       fontWeight = FontWeight.Bold,
       color = MaterialTheme.colorScheme.error,
@@ -116,7 +142,7 @@ private fun VerificationErrorScreen(
     )
     Spacer(Modifier.height(16.dp))
     Button(onClick = onRetry) {
-      Text("Retry Local Verification")
+      Text("Retry Verification")
     }
   }
 }

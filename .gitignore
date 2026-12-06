@@ -3,4 +3,11 @@ Thumbs.db
 __pycache__/
 *.pyc
 scripts/work/
+admin-tool/vault/
+*.pem
+*.key
+*.entlic
+*.entpack
+*.entbundle
+*.entreq
 *.tmp

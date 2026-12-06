@@ -5,6 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import com.entprep.offline.data.local.dao.AnalyticsDao
 import com.entprep.offline.data.local.dao.BackupRestoreDao
 import com.entprep.offline.data.local.dao.MetadataDao
@@ -21,6 +22,13 @@ import com.entprep.offline.data.local.entity.QuestionOptionEntity
 import com.entprep.offline.data.local.entity.QuizAttemptEntity
 import com.entprep.offline.data.local.entity.QuizSessionEntity
 import com.entprep.offline.data.local.entity.SubjectEntity
+import com.entprep.offline.drm.AndroidKeystoreCryptoProvider
+import com.entprep.offline.drm.DeviceCryptoProvider
+import com.entprep.offline.drm.SealedBlob
+import kotlinx.serialization.json.Json
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.File
+import java.security.SecureRandom
 
 @Database(
   entities = [
@@ -48,42 +56,95 @@ abstract class EntDatabase : RoomDatabase() {
 
   companion object {
     const val DATABASE_NAME = "ent_mcq_bank.db"
-    const val ASSET_DATABASE_PATH = "databases/ent_mcq_bank.db"
-    const val BUNDLED_JSON_ASSET = "ent_mcqs_verified.json"
+    const val ENCRYPTION_ENGINE = "SQLCipher AES-256 (Keystore-Sealed Key)"
 
     @Volatile private var instance: EntDatabase? = null
+    private val json = Json { ignoreUnknownKeys = true }
 
-    fun getInstance(context: Context): EntDatabase {
+    fun getInstance(
+      context: Context,
+      cryptoProvider: DeviceCryptoProvider = AndroidKeystoreCryptoProvider(context.applicationContext),
+    ): EntDatabase {
       return instance ?: synchronized(this) {
-        instance ?: buildDatabase(context.applicationContext).also { instance = it }
+        instance ?: buildEncryptedDatabase(context.applicationContext, cryptoProvider).also {
+          instance = it
+        }
       }
     }
 
-    private fun buildDatabase(appContext: Context): EntDatabase {
-      val builder = Room.databaseBuilder(
+    private fun loadOrCreateDatabasePassphrase(
+      appContext: Context,
+      cryptoProvider: DeviceCryptoProvider,
+    ): ByteArray {
+      val drmDir = File(appContext.filesDir, "drm").apply { mkdirs() }
+      val keyFile = File(drmDir, "sealed_db_key.json")
+      return if (keyFile.exists()) {
+        val blob = json.decodeFromString(SealedBlob.serializer(), keyFile.readText(Charsets.UTF_8))
+        cryptoProvider.unsealSecretLocally(blob)
+      } else {
+        val rawKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val sealed = cryptoProvider.sealSecretLocally(rawKey)
+        keyFile.writeText(json.encodeToString(SealedBlob.serializer(), sealed), Charsets.UTF_8)
+        rawKey
+      }
+    }
+
+    private fun buildEncryptedDatabase(
+      appContext: Context,
+      cryptoProvider: DeviceCryptoProvider,
+    ): EntDatabase {
+      System.loadLibrary("sqlcipher")
+      val passphrase = loadOrCreateDatabasePassphrase(appContext, cryptoProvider)
+      val cipherFactory = SupportOpenHelperFactory(passphrase)
+      return Room.databaseBuilder(
         appContext,
         EntDatabase::class.java,
         DATABASE_NAME,
       )
-      // Bundle pre-populated SQLite DB asset if present in APK assets
-      val hasPrepopulatedAsset = runCatching {
-        appContext.assets.open(ASSET_DATABASE_PATH).use { true }
-      }.getOrDefault(false)
-
-      if (hasPrepopulatedAsset) {
-        builder.createFromAsset(ASSET_DATABASE_PATH)
-      }
-
-      builder.addCallback(
-        object : Callback() {
-          override fun onOpen(db: SupportSQLiteDatabase) {
-            super.onOpen(db)
-            db.execSQL("PRAGMA foreign_keys = ON;")
+        .openHelperFactory(cipherFactory)
+        .addCallback(
+          object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+              super.onOpen(db)
+              db.execSQL("PRAGMA foreign_keys = ON;")
+            }
           }
-        }
-      )
+        )
+        .build()
+    }
 
-      return builder.build()
+    /**
+     * Test-only Room builder allowing JVM Robolectric tests where Android native libsqlcipher.so
+     * cannot execute on a Windows/Linux host JVM.
+     */
+    internal fun buildForTesting(
+      context: Context,
+      openHelperFactory: SupportSQLiteOpenHelper.Factory? = null,
+      inMemory: Boolean = false,
+    ): EntDatabase {
+      synchronized(this) {
+        instance?.close()
+        val builder = if (inMemory) {
+          Room.inMemoryDatabaseBuilder(context, EntDatabase::class.java).allowMainThreadQueries()
+        } else {
+          Room.databaseBuilder(context, EntDatabase::class.java, DATABASE_NAME)
+            .allowMainThreadQueries()
+        }
+        if (openHelperFactory != null) {
+          builder.openHelperFactory(openHelperFactory)
+        }
+        builder.addCallback(
+          object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+              super.onOpen(db)
+              db.execSQL("PRAGMA foreign_keys = ON;")
+            }
+          }
+        )
+        val built = builder.build()
+        instance = built
+        return built
+      }
     }
 
     internal fun resetForTesting() {
